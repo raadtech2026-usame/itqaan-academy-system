@@ -1,0 +1,273 @@
+import type pg from 'pg'
+import { z } from 'zod'
+import { computeFees, type FeeBreakdown, invoiceStatus, periodCycle, toCents, fromCents } from '../../../../shared/fees.js'
+import { many, one, type Queryable } from '../../db.js'
+import { logActivity } from '../../lib/activity.js'
+import { addDays, todayISO } from '../../lib/dates.js'
+import { badRequest, conflict, notFound } from '../../lib/errors.js'
+import { isoDate, money, optionalText } from '../../lib/validate.js'
+import { getSetting } from '../settings/service.js'
+
+// ───────────── Schemas ─────────────
+
+export const feePlanSchema = z.object({
+  billingCycle: z.enum(['monthly', 'term']).default('monthly'),
+  tuitionAmount: money,
+  busEnabled: z.boolean().default(false),
+  busAmount: money.default(0),
+  foodEnabled: z.boolean().default(false),
+  foodAmount: money.default(0),
+  discountType: z.enum(['none', 'amount', 'percent']).default('none'),
+  discountValue: money.default(0),
+  discountReason: optionalText(200),
+  overrideTotal: money.nullable().optional().transform((v) => (v === undefined ? null : v)),
+  overrideReason: optionalText(200),
+}).superRefine((p, ctx) => {
+  // Report every fee-rule problem in one response (the engine re-checks authoritatively).
+  const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message })
+  if (p.tuitionAmount <= 0) issue('tuitionAmount', 'Tuition is mandatory and must be greater than 0')
+  if (p.busEnabled && p.busAmount <= 0) issue('busAmount', 'Enter the bus fee amount')
+  if (p.foodEnabled && p.foodAmount <= 0) issue('foodAmount', 'Enter the food fee amount')
+  if (p.discountType === 'percent' && p.discountValue > 100) issue('discountValue', 'Percent must be between 0 and 100')
+  if (p.discountType !== 'none' && p.discountValue > 0 && !p.discountReason) issue('discountReason', 'Required when a discount is applied')
+  if (p.overrideTotal !== null && !p.overrideReason) issue('overrideReason', 'Required for a custom total')
+})
+export type FeePlanInput = z.infer<typeof feePlanSchema>
+
+export const periodSchema = z
+  .string()
+  .trim()
+  .refine((p) => periodCycle(p) !== null, 'Period must look like 2026-12 (monthly) or 2026-T1 (term)')
+
+export const paymentSchema = z.object({
+  invoiceId: z.coerce.number().int().positive(),
+  amount: money.refine((n) => n > 0, 'Amount must be greater than 0'),
+  method: z.enum(['cash', 'evc_plus', 'edahab', 'zaad', 'bank', 'other']).default('cash'),
+  reference: optionalText(100),
+  paidOn: isoDate.optional(),
+  notes: optionalText(500),
+})
+export type PaymentInput = z.infer<typeof paymentSchema>
+
+// ───────────── Fee plan ─────────────
+
+export function breakdownFor(plan: FeePlanInput): FeeBreakdown {
+  if (plan.discountType !== 'none' && plan.discountValue > 0 && !plan.discountReason) {
+    throw badRequest('Please give a reason for the discount', { fields: { discountReason: 'Required when a discount is applied' } })
+  }
+  if (plan.overrideTotal !== null && !plan.overrideReason) {
+    throw badRequest('Please give a reason for the custom total', { fields: { overrideReason: 'Required for a custom total' } })
+  }
+  return computeFees({
+    tuition: plan.tuitionAmount,
+    bus: { enabled: plan.busEnabled, amount: plan.busAmount },
+    food: { enabled: plan.foodEnabled, amount: plan.foodAmount },
+    discountType: plan.discountType,
+    discountValue: plan.discountValue,
+    overrideTotal: plan.overrideTotal,
+  })
+}
+
+export async function upsertFeePlan(db: Queryable, studentId: number, plan: FeePlanInput, userId: number | null) {
+  const b = breakdownFor(plan)
+  await db.query(
+    `INSERT INTO student_fee_plans (student_id, billing_cycle, tuition_amount, bus_enabled, bus_amount, food_enabled, food_amount,
+                                    discount_type, discount_value, discount_reason, override_total, override_reason,
+                                    total_amount, updated_by, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now())
+     ON CONFLICT (student_id) DO UPDATE SET
+       billing_cycle=EXCLUDED.billing_cycle, tuition_amount=EXCLUDED.tuition_amount,
+       bus_enabled=EXCLUDED.bus_enabled, bus_amount=EXCLUDED.bus_amount,
+       food_enabled=EXCLUDED.food_enabled, food_amount=EXCLUDED.food_amount,
+       discount_type=EXCLUDED.discount_type, discount_value=EXCLUDED.discount_value, discount_reason=EXCLUDED.discount_reason,
+       override_total=EXCLUDED.override_total, override_reason=EXCLUDED.override_reason,
+       total_amount=EXCLUDED.total_amount, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+    [
+      studentId,
+      plan.billingCycle,
+      plan.tuitionAmount,
+      plan.busEnabled,
+      plan.busEnabled ? plan.busAmount : 0,
+      plan.foodEnabled,
+      plan.foodEnabled ? plan.foodAmount : 0,
+      plan.discountType,
+      plan.discountType === 'none' ? 0 : plan.discountValue,
+      plan.discountType === 'none' ? null : plan.discountReason,
+      plan.overrideTotal,
+      plan.overrideTotal === null ? null : plan.overrideReason,
+      b.total,
+      userId,
+    ],
+  )
+  return b
+}
+
+/** Load the stored plan back into engine input shape. */
+export async function getFeePlan(db: Queryable, studentId: number): Promise<FeePlanInput | null> {
+  const p = await one('SELECT * FROM student_fee_plans WHERE student_id = $1', [studentId], db)
+  if (!p) return null
+  return {
+    billingCycle: p.billing_cycle,
+    tuitionAmount: p.tuition_amount,
+    busEnabled: p.bus_enabled,
+    busAmount: p.bus_amount,
+    foodEnabled: p.food_enabled,
+    foodAmount: p.food_amount,
+    discountType: p.discount_type,
+    discountValue: p.discount_value,
+    discountReason: p.discount_reason,
+    overrideTotal: p.override_total,
+    overrideReason: p.override_reason,
+  }
+}
+
+// ───────────── Numbering ─────────────
+
+async function nextNumber(db: Queryable, seq: 'invoice_no_seq' | 'receipt_no_seq', prefix: string) {
+  const r = await one<{ n: number }>(`SELECT nextval('${seq}')::int AS n`, [], db)
+  return `${prefix}-${todayISO().slice(0, 4)}-${String(r!.n).padStart(5, '0')}`
+}
+
+async function defaultDueDate(period: string, issueDate: string, db: Queryable) {
+  if (periodCycle(period) === 'monthly') {
+    const { dueDayOfMonth } = await getSetting('fees', db)
+    const due = `${period}-${String(dueDayOfMonth).padStart(2, '0')}`
+    return due < issueDate ? addDays(issueDate, 7) : due
+  }
+  return addDays(issueDate, 14)
+}
+
+const LINE_LABELS: Record<string, string> = {
+  tuition: 'Lacagta Waxbarashada (Tuition)',
+  bus: 'Lacagta Buska (Bus)',
+  food: 'Lacagta Cuntada (Food)',
+  discount: 'Dhimis (Discount)',
+  adjustment: 'Hagaajin (Adjustment)',
+}
+
+// ───────────── Invoices ─────────────
+
+export async function createInvoiceForStudent(
+  db: pg.PoolClient,
+  studentId: number,
+  period: string,
+  opts: { userId: number | null; issueDate?: string; dueDate?: string | null; notes?: string | null },
+) {
+  const plan = await getFeePlan(db, studentId)
+  if (!plan) throw badRequest('This student has no fee plan yet')
+  const live = await one('SELECT invoice_no FROM invoices WHERE student_id = $1 AND period = $2 AND status <> $3', [studentId, period, 'void'], db)
+  if (live) throw conflict(`An invoice (${live.invoice_no}) already exists for ${period}`)
+
+  const b = breakdownFor(plan)
+  const issueDate = opts.issueDate ?? todayISO()
+  const dueDate = opts.dueDate ?? (await defaultDueDate(period, issueDate, db))
+  const invoiceNo = await nextNumber(db, 'invoice_no_seq', 'INV')
+  const discountTotal = fromCents(toCents(b.discount) - toCents(b.adjustment))
+  const inv = await one(
+    `INSERT INTO invoices (invoice_no, student_id, period, issue_date, due_date, subtotal, discount, total, status, notes, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [invoiceNo, studentId, period, issueDate, dueDate, b.subtotal, discountTotal, b.total, b.total === 0 ? 'paid' : 'unpaid', opts.notes ?? null, opts.userId],
+    db,
+  )
+  for (const line of b.lines) {
+    await db.query('INSERT INTO invoice_items (invoice_id, item_type, description, amount) VALUES ($1,$2,$3,$4)', [
+      inv.id,
+      line.type,
+      line.type === 'discount' && plan.discountReason
+        ? `${LINE_LABELS.discount} — ${plan.discountReason}`
+        : line.type === 'adjustment' && plan.overrideReason
+          ? `${LINE_LABELS.adjustment} — ${plan.overrideReason}`
+          : LINE_LABELS[line.type],
+      line.amount,
+    ])
+  }
+  return inv
+}
+
+/**
+ * Bulk-generate invoices for every active student whose billing cycle matches
+ * the period. Idempotent: students who already have a live invoice are skipped.
+ */
+export async function generateInvoices(db: pg.PoolClient, period: string, userId: number, dueDate?: string | null) {
+  const cycle = periodCycle(period)
+  if (!cycle) throw badRequest('Invalid period')
+  const candidates = await many<{ id: number }>(
+    `SELECT s.id FROM students s
+       JOIN student_fee_plans p ON p.student_id = s.id
+      WHERE s.status = 'active' AND p.billing_cycle = $1
+        AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.student_id = s.id AND i.period = $2 AND i.status <> 'void')
+      ORDER BY s.id`,
+    [cycle, period],
+    db,
+  )
+  let created = 0
+  let amount = 0
+  for (const c of candidates) {
+    const inv = await createInvoiceForStudent(db, c.id, period, { userId, dueDate })
+    created++
+    amount += toCents(inv.total)
+  }
+  const skipped = await one<{ n: number }>(
+    `SELECT count(*)::int AS n FROM invoices i JOIN students s ON s.id = i.student_id
+      WHERE i.period = $1 AND i.status <> 'void' AND s.status = 'active'`,
+    [period],
+    db,
+  )
+  await logActivity(
+    { userId, action: 'invoice.generate', entity: 'invoice', summary: `Generated ${created} invoices for ${period}`, details: { period, created } },
+    db,
+  )
+  return { period, created, totalAmount: fromCents(amount), alreadyInvoiced: (skipped?.n ?? 0) - created }
+}
+
+export async function voidInvoice(db: pg.PoolClient, invoiceId: number, reason: string, userId: number) {
+  const inv = await one('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId], db)
+  if (!inv) throw notFound('Invoice')
+  if (inv.status === 'void') throw conflict('Invoice is already void')
+  if (inv.amount_paid > 0) throw conflict('This invoice has payments. It cannot be voided.')
+  await db.query(`UPDATE invoices SET status='void', void_reason=$1, updated_at=now() WHERE id=$2`, [reason, invoiceId])
+  await logActivity({ userId, action: 'invoice.void', entity: 'invoice', entityId: invoiceId, summary: `Voided ${inv.invoice_no}: ${reason}` }, db)
+}
+
+// ───────────── Payments ─────────────
+
+export async function recordPayment(db: pg.PoolClient, p: PaymentInput, userId: number) {
+  const inv = await one(
+    `SELECT i.*, s.full_name FROM invoices i JOIN students s ON s.id = i.student_id WHERE i.id = $1 FOR UPDATE OF i`,
+    [p.invoiceId],
+    db,
+  )
+  if (!inv) throw notFound('Invoice')
+  if (inv.status === 'void') throw conflict('Cannot pay a void invoice')
+  const balance = toCents(inv.total) - toCents(inv.amount_paid)
+  if (balance <= 0) throw conflict('This invoice is already fully paid')
+  if (toCents(p.amount) > balance) {
+    throw badRequest(`Amount exceeds the outstanding balance (${fromCents(balance).toFixed(2)})`, {
+      fields: { amount: 'More than the balance' },
+    })
+  }
+  const receiptNo = await nextNumber(db, 'receipt_no_seq', 'RCT')
+  const payment = await one(
+    `INSERT INTO payments (receipt_no, invoice_id, student_id, amount, method, reference, paid_on, notes, received_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [receiptNo, inv.id, inv.student_id, p.amount, p.method, p.reference, p.paidOn ?? todayISO(), p.notes, userId],
+    db,
+  )
+  const newPaid = fromCents(toCents(inv.amount_paid) + toCents(p.amount))
+  await db.query('UPDATE invoices SET amount_paid=$1, status=$2, updated_at=now() WHERE id=$3', [
+    newPaid,
+    invoiceStatus(inv.total, newPaid),
+    inv.id,
+  ])
+  await logActivity(
+    {
+      userId,
+      action: 'payment.record',
+      entity: 'payment',
+      entityId: payment.id,
+      summary: `${receiptNo}: ${p.amount.toFixed(2)} from ${inv.full_name} (${inv.invoice_no})`,
+    },
+    db,
+  )
+  return payment
+}

@@ -1,0 +1,22 @@
+# Local development database only. Run: npm run db:up
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: itqaan-dev-db
+    environment:
+      POSTGRES_USER: itqaan
+      POSTGRES_PASSWORD: itqaan
+      POSTGRES_DB: itqaan
+      TZ: Africa/Mogadishu
+    ports:
+      - '5434:5432'
+    volumes:
+      - itqaan-dev-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U itqaan -d itqaan']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  itqaan-dev-db:

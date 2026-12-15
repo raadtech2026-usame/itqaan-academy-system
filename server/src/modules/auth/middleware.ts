@@ -1,0 +1,110 @@
+import type { Request, RequestHandler, Response } from 'express'
+import jwt from 'jsonwebtoken'
+import type { Permission, Role } from '../../../../shared/constants.js'
+import { config } from '../../config.js'
+import { one } from '../../db.js'
+import { forbidden, unauthorized } from '../../lib/errors.js'
+import { can } from './permissions.js'
+
+export const SESSION_COOKIE = 'itq_session'
+
+export interface SessionUser {
+  id: number
+  username: string
+  fullName: string
+  role: Role
+  mustChangePassword: boolean
+}
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      user?: SessionUser
+    }
+  }
+}
+
+interface TokenPayload {
+  sub: string
+  tv: number
+}
+
+export function issueSession(req: Request, res: Response, userId: number, tokenVersion: number) {
+  const token = jwt.sign({ tv: tokenVersion } satisfies Omit<TokenPayload, 'sub'>, config.jwtSecret, {
+    subject: String(userId),
+    expiresIn: `${config.sessionTtlHours}h`,
+  })
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    // Behind Coolify/Traefik `trust proxy` makes req.secure reflect the original HTTPS request.
+    secure: req.secure,
+    maxAge: config.sessionTtlHours * 3600_000,
+    path: '/',
+  })
+}
+
+export function clearSession(req: Request, res: Response) {
+  res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/' })
+}
+
+/**
+ * Verifies the session cookie and re-loads the user on every request so that
+ * deactivation or a password reset (token_version bump) takes effect immediately.
+ */
+export const requireAuth: RequestHandler = async (req, _res, next) => {
+  const token = req.cookies?.[SESSION_COOKIE]
+  if (!token) return next(unauthorized())
+  let payload: TokenPayload
+  try {
+    payload = jwt.verify(token, config.jwtSecret) as TokenPayload
+  } catch {
+    return next(unauthorized('Your session has expired. Please sign in again.'))
+  }
+  const user = await one<{
+    id: number
+    username: string
+    full_name: string
+    role: Role
+    is_active: boolean
+    token_version: number
+    must_change_password: boolean
+  }>('SELECT id, username, full_name, role, is_active, token_version, must_change_password FROM users WHERE id = $1', [
+    Number(payload.sub),
+  ])
+  if (!user || !user.is_active || user.token_version !== payload.tv) {
+    return next(unauthorized('Your session is no longer valid. Please sign in again.'))
+  }
+  req.user = {
+    id: user.id,
+    username: user.username,
+    fullName: user.full_name,
+    role: user.role,
+    mustChangePassword: user.must_change_password,
+  }
+  // Until a forced password change is done, only auth endpoints are usable.
+  if (user.must_change_password && !req.originalUrl.startsWith('/api/auth/')) {
+    return next(forbidden('You must change your password before continuing.'))
+  }
+  next()
+}
+
+export const requirePermission =
+  (...perms: Permission[]): RequestHandler =>
+  (req, _res, next) => {
+    if (!req.user) return next(unauthorized())
+    if (!perms.every((p) => can(req.user!.role, p))) return next(forbidden())
+    next()
+  }
+
+/**
+ * CSRF guard: state-changing API calls must carry a custom header, which
+ * browsers will not attach to cross-site form posts without a CORS preflight
+ * (and we expose no CORS). Combined with SameSite=Lax cookies.
+ */
+export const csrfGuard: RequestHandler = (req, _res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next()
+  if (req.get('X-Requested-With') !== 'itqaan') return next(forbidden('Missing request header'))
+  next()
+}
