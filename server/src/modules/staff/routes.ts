@@ -24,7 +24,7 @@ const loginSchema = z.object({
     .trim()
     .min(3, 'Username must be at least 3 characters')
     .max(50)
-    .regex(/^[a-zA-Z0-9._-]+$/, 'Use letters, numbers, dot, dash or underscore only')
+    .regex(/^[a-zA-Z0-9._@+-]+$/, 'Use letters, numbers and . _ - @ + only (no spaces)')
     .optional(),
   role: z.enum(['admin', 'teacher']).default('teacher'),
   password: passwordSchema.optional(),
