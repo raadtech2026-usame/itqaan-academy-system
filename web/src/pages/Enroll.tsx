@@ -1,4 +1,4 @@
-import { CheckCircle2, FileText, Printer, ReceiptText, UserPlus, Users } from 'lucide-react'
+import { CheckCircle2, ClipboardSignature, FileText, Printer, ReceiptText, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { EnrollmentField } from '../components/CustomFields'
@@ -23,7 +23,7 @@ interface ClassRow {
   capacity: number | null
 }
 interface FeeSettings {
-  fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; billingCycleDefault: 'monthly' | 'term' }
+  fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; registrationDefault?: number; billingCycleDefault: 'monthly' | 'term' }
 }
 interface EnrollResult {
   student: { id: number; full_name: string; admission_no: string; guardian_id: number }
@@ -47,6 +47,8 @@ export default function Enroll() {
   const [fee, setFee] = useState<FeePlanState | null>(null)
   const [tuitionTouched, setTuitionTouched] = useState(false)
   const [createInvoice, setCreateInvoice] = useState(true)
+  /** One-time registration fee (string while typing). */
+  const [regFee, setRegFee] = useState('')
   const [payNow, setPayNow] = useState({ amount: '', method: 'evc_plus', reference: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -88,6 +90,8 @@ export default function Enroll() {
     if (settings.data && !fee) {
       const f = settings.data.fees
       setFee(emptyFeePlan({ tuition: f.tuitionDefault, bus: f.busDefault, food: f.foodDefault, cycle: f.billingCycleDefault }))
+    setRegFee(f.registrationDefault ? String(f.registrationDefault) : '')
+      setRegFee(f.registrationDefault ? String(f.registrationDefault) : '')
     }
   }, [settings.data, fee])
 
@@ -101,6 +105,10 @@ export default function Enroll() {
   }
 
   const { result, error: feeError } = fee ? useFeeBreakdown(fee) : { result: null, error: null }
+  const regAmount = Math.max(0, Math.round((Number(regFee) || 0) * 100) / 100)
+  const firstInvoiceTotal = Math.round(((result?.total ?? 0) + regAmount) * 100) / 100
+  // The registration fee has to be billed, so it always creates the first invoice.
+  const invoiceOn = createInvoice || regAmount > 0
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -114,8 +122,9 @@ export default function Enroll() {
       const r = await api.post<EnrollResult>('/students/enroll', {
         student: studentPayload(student),
         feePlan: feePlanPayload(fee),
-        invoice: { create: createInvoice },
-        payment: createInvoice && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
+        registrationFee: regAmount,
+        invoice: { create: invoiceOn },
+        payment: invoiceOn && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
       })
       setDone(r)
       toast(t('enroll.success', { name: r.student.full_name }))
@@ -221,6 +230,18 @@ export default function Enroll() {
           <StudentFormSections value={student} onChange={changeStudent} errors={errors} classes={classes.data ?? []} fields={fields.data ?? []} mode="enroll" />
 
           <FormSection id="s8" n={8} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
+            <div className="mb-4 rounded-2xl border border-amberGold-200 bg-amberGold-50/50 p-4">
+              <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amberGold-100 text-amberGold-700"><ClipboardSignature className="h-[18px] w-[18px]" /></span>
+                <span className="font-heading text-[15px] font-semibold text-charcoal-900">{t('enroll.registration')}</span>
+                <span className="text-xs text-slate-500">{t('enroll.oneTime')}</span>
+              </div>
+              <div className="relative sm:w-56">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">{currency}</span>
+                <input type="number" inputMode="decimal" min={0} step="0.01" className={`input tabular pl-12 ${errors.registrationFee ? 'input-error' : ''}`} placeholder="0.00" value={regFee} onChange={(e) => setRegFee(e.target.value)} />
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">{errors.registrationFee ?? t('enroll.registrationHint')}</p>
+            </div>
             <FeePlanEditor
               value={fee}
               onChange={(v) => {
@@ -236,11 +257,23 @@ export default function Enroll() {
         <aside className="xl:sticky xl:top-24 xl:self-start">
           <FeeSummary result={result} error={feeError} currency={currency} cycle={fee.billingCycle}>
             <div className="mt-5 space-y-4 border-t border-slate-100 pt-4">
-              <Switch checked={createInvoice} onChange={setCreateInvoice} label={t('enroll.firstInvoice')} />
-              {createInvoice && (
+              {regAmount > 0 && result && (
+                <dl className="space-y-1.5 rounded-xl border border-amberGold-200 bg-amberGold-50/50 p-3 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-600">{t('enroll.registration')}</dt>
+                    <dd className="tabular font-semibold">{money(regAmount, currency)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3 border-t border-amberGold-200 pt-1.5">
+                    <dt className="font-semibold text-charcoal-900">{t('enroll.firstInvoiceTotal')}</dt>
+                    <dd className="tabular font-heading font-bold text-burgundy-800">{money(firstInvoiceTotal, currency)}</dd>
+                  </div>
+                </dl>
+              )}
+              <Switch checked={invoiceOn} disabled={regAmount > 0} onChange={setCreateInvoice} label={t('enroll.firstInvoice')} description={regAmount > 0 ? t('enroll.regForcesInvoice') : undefined} />
+              {invoiceOn && (
                 <div className="space-y-3 rounded-xl bg-cream-50 p-3.5">
                   <Field label={t('enroll.payNow')} error={errors['payment.amount'] ?? errors.amount}>
-                    <input type="number" min={0} step="0.01" max={result?.total} className="input tabular" placeholder="0.00" value={payNow.amount} onChange={(e) => setPayNow({ ...payNow, amount: e.target.value })} />
+                    <input type="number" min={0} step="0.01" max={firstInvoiceTotal} className="input tabular" placeholder="0.00" value={payNow.amount} onChange={(e) => setPayNow({ ...payNow, amount: e.target.value })} />
                   </Field>
                   {Number(payNow.amount) > 0 && (
                     <>

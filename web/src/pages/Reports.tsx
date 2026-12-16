@@ -209,7 +209,7 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
   const { data: o, error, loading, reload } = useApi<Overview>('/reports/overview', { from: f.from, to: f.to, classId: f.classId })
   const pdf = usePdfPreview()
   const xls = useExcelExport()
-  const compLabel: Record<string, string> = { tuition: t('enroll.tuition'), bus: t('enroll.bus'), food: t('enroll.food'), discount: t('enroll.discount'), adjustment: t('enroll.adjustment') }
+  const compLabel: Record<string, string> = { registration: t('enroll.registration'), tuition: t('enroll.tuition'), bus: t('enroll.bus'), food: t('enroll.food'), discount: t('enroll.discount'), adjustment: t('enroll.adjustment') }
   const methodLabel = (m: string) => t(`fees.method.${m}` as TKey)
 
   function makeExcel() {

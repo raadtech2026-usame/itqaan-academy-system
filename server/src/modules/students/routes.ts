@@ -102,6 +102,8 @@ const enrollSchema = z.object({
     if (!s.consentDataUse) need('consentDataUse', 'The parent must agree to the use of this information')
   }),
   feePlan: feePlanSchema,
+  /** One-time registration fee (Lacagta Diiwaangelinta), billed on the first invoice. 0 = none. */
+  registrationFee: z.coerce.number().finite().min(0).max(1_000_000).default(0),
   invoice: z
     .object({ create: z.boolean().default(true), period: periodSchema.optional(), dueDate: isoDate.nullable().optional() })
     .default({ create: true }),
@@ -162,13 +164,15 @@ studentsRouter.post('/enroll', requirePermission('students.write', 'fees.write')
 
     let invoice = null
     let payment = null
-    if (d.invoice.create) {
+    // A registration fee must be billed, so it always creates the first invoice.
+    if (d.invoice.create || d.registrationFee > 0) {
       const period =
         d.invoice.period ?? (d.feePlan.billingCycle === 'term' ? `${todayISO().slice(0, 4)}-T1` : todayISO().slice(0, 7))
       invoice = await createInvoiceForStudent(c, student.id, period, {
         userId: req.user!.id,
         dueDate: d.invoice.dueDate ?? addDays(todayISO(), 7),
         notes: 'Initial enrollment invoice',
+        oneTime: [{ type: 'registration', amount: d.registrationFee }],
       })
       if (d.payment && d.payment.amount > 0) {
         payment = await recordPayment(

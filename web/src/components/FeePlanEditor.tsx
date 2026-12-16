@@ -1,4 +1,4 @@
-import { Bus, GraduationCap, Percent, Sparkles, Utensils } from 'lucide-react'
+import { Bus, GraduationCap, Sparkles, Utensils } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { tryComputeFees, type FeeBreakdown } from '@shared/fees'
 import { money } from '../lib/format'
@@ -213,48 +213,6 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
         {value.foodEnabled && feeFieldError(errors, 'foodAmount') && <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'foodAmount')}</p>}
       </FeeRow>
 
-      <FeeRow active={value.discountType !== 'none'} icon={<Percent className="h-[18px] w-[18px]" />} title={t('enroll.discount')} badge={<Badge tone="gray">{t('common.optional')}</Badge>}>
-        <Segmented
-          size="sm"
-          value={value.discountType}
-          onChange={(v) => set('discountType', v)}
-          options={[
-            { value: 'none', label: t('enroll.discount.none') },
-            { value: 'amount', label: t('enroll.discount.amount') },
-            { value: 'percent', label: t('enroll.discount.percent') },
-          ]}
-        />
-        {value.discountType !== 'none' && (
-          <div className="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr]">
-            {value.discountType === 'amount' ? (
-              <MoneyInput value={value.discountValue} onChange={(v) => set('discountValue', v)} currency={currency} error={feeFieldError(errors, 'discountValue')} />
-            ) : (
-              <div className="relative">
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.5"
-                  value={value.discountValue}
-                  onChange={(e) => set('discountValue', e.target.value)}
-                  className={`input tabular pr-9 ${feeFieldError(errors, 'discountValue') ? 'input-error' : ''}`}
-                />
-                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
-              </div>
-            )}
-            <input
-              className={`input ${feeFieldError(errors, 'discountReason') ? 'input-error' : ''}`}
-              placeholder={t('enroll.discountReason')}
-              value={value.discountReason}
-              onChange={(e) => set('discountReason', e.target.value)}
-            />
-          </div>
-        )}
-        {value.discountType !== 'none' && (feeFieldError(errors, 'discountValue') || feeFieldError(errors, 'discountReason')) && (
-          <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'discountValue') ?? feeFieldError(errors, 'discountReason')}</p>
-        )}
-      </FeeRow>
-
       <FeeRow active={value.overrideEnabled} icon={<Sparkles className="h-[18px] w-[18px]" />} title={t('enroll.override')} badge={<Badge tone="gray">{t('common.optional')}</Badge>}>
         <Switch checked={value.overrideEnabled} onChange={(v) => set('overrideEnabled', v)} label={value.overrideEnabled ? t('common.yes') : t('common.no')} />
         {value.overrideEnabled && (
@@ -291,6 +249,7 @@ export function FeeSummary({ result, error, currency, cycle, children }: {
     food: t('enroll.food'),
     discount: t('enroll.discount'),
     adjustment: t('enroll.adjustment'),
+    registration: t('enroll.registration'),
   }
   return (
     <div className="overflow-hidden rounded-2xl border border-burgundy-900/10 bg-white shadow-card">

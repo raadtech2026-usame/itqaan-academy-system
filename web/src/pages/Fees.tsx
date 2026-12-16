@@ -284,7 +284,7 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
     }
   }
 
-  const itemLabel: Record<string, string> = { tuition: t('enroll.tuition'), bus: t('enroll.bus'), food: t('enroll.food'), discount: t('enroll.discount'), adjustment: t('enroll.adjustment') }
+  const itemLabel: Record<string, string> = { registration: t('enroll.registration'), tuition: t('enroll.tuition'), bus: t('enroll.bus'), food: t('enroll.food'), discount: t('enroll.discount'), adjustment: t('enroll.adjustment') }
 
   return (
     <Modal

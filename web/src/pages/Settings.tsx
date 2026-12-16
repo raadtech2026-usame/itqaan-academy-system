@@ -10,7 +10,7 @@ import { useToast } from '../lib/toast'
 
 interface AllSettings {
   school: { name: string; nameAr: string; tagline: string; phone: string; phoneAlt: string; address: string; hours: string; workingDays: number[] }
-  fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; billingCycleDefault: 'monthly' | 'term'; dueDayOfMonth: number }
+  fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; registrationDefault?: number; billingCycleDefault: 'monthly' | 'term'; dueDayOfMonth: number }
   permissions: { teacherCanViewGuardianContact: boolean; teacherCanViewMedicalNotes: boolean; teacherAttendanceEditDays: number }
 }
 
@@ -148,6 +148,9 @@ function FeesForm({ value, onSaved }: { value: AllSettings['fees']; onSaved: () 
         </Field>
         <Field label={<>{t('enroll.food')} <Badge>{t('common.optional')}</Badge></>} error={errors.foodDefault}>
           <input type="number" min={0} step="0.01" className="input tabular" value={f.foodDefault} onChange={(e) => set('foodDefault', e.target.value)} />
+        </Field>
+        <Field label={t('settings.registrationDefault')} error={errors.registrationDefault} hint={t('enroll.registrationHint')}>
+          <input type="number" min={0} step="0.01" className="input tabular" value={f.registrationDefault ?? 0} onChange={(e) => set('registrationDefault', e.target.value)} />
         </Field>
         <Field label={t('settings.dueDay')} error={errors.dueDayOfMonth}>
           <input type="number" min={1} max={28} className="input tabular" value={f.dueDayOfMonth} onChange={(e) => set('dueDayOfMonth', e.target.value)} />

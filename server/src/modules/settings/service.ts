@@ -20,6 +20,8 @@ export const settingsSchemas = {
     tuitionDefault: money.refine((n) => n > 0, 'Tuition default must be greater than 0'),
     busDefault: money,
     foodDefault: money,
+    /** One-time fee charged on the first invoice at enrollment (0 = none). */
+    registrationDefault: money.default(0),
     billingCycleDefault: z.enum(['monthly', 'term']),
     dueDayOfMonth: z.coerce.number().int().min(1).max(28),
   }),
@@ -49,6 +51,7 @@ export const settingsDefaults: Settings = {
     tuitionDefault: 30,
     busDefault: 15,
     foodDefault: 20,
+    registrationDefault: 0,
     billingCycleDefault: 'monthly',
     dueDayOfMonth: 10,
   },

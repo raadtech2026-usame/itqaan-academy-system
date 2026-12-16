@@ -192,6 +192,7 @@ function AdminDashboard() {
     food: t('enroll.food'),
     discount: t('enroll.discount'),
     adjustment: t('enroll.adjustment'),
+    registration: t('enroll.registration'),
   }
   const compColor: Record<string, string> = { tuition: SERIES.s1, bus: SERIES.s2, food: SERIES.s3 }
   const positives = f.components.filter((c) => c.amount > 0).sort((x, y) => ['tuition', 'bus', 'food'].indexOf(x.item_type) - ['tuition', 'bus', 'food'].indexOf(y.item_type))

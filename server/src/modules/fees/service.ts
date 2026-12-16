@@ -141,6 +141,7 @@ const LINE_LABELS: Record<string, string> = {
   tuition: 'Lacagta Waxbarashada (Tuition)',
   bus: 'Lacagta Buska (Bus)',
   food: 'Lacagta Cuntada (Food)',
+  registration: 'Lacagta Diiwaangelinta (Registration fee)',
   discount: 'Dhimis (Discount)',
   adjustment: 'Hagaajin (Adjustment)',
 }
@@ -151,7 +152,14 @@ export async function createInvoiceForStudent(
   db: pg.PoolClient,
   studentId: number,
   period: string,
-  opts: { userId: number | null; issueDate?: string; dueDate?: string | null; notes?: string | null },
+  opts: {
+    userId: number | null
+    issueDate?: string
+    dueDate?: string | null
+    notes?: string | null
+    /** One-time charges added to this invoice only (e.g. the registration fee at enrollment). */
+    oneTime?: { type: 'registration'; amount: number }[]
+  },
 ) {
   const plan = await getFeePlan(db, studentId)
   if (!plan) throw badRequest('This student has no fee plan yet')
@@ -159,6 +167,10 @@ export async function createInvoiceForStudent(
   if (live) throw conflict(`An invoice (${live.invoice_no}) already exists for ${period}`)
 
   const b = breakdownFor(plan)
+  const extras = (opts.oneTime ?? []).filter((x) => toCents(x.amount) > 0)
+  const extraC = extras.reduce((s, x) => s + toCents(x.amount), 0)
+  const subtotal = fromCents(toCents(b.subtotal) + extraC)
+  const total = fromCents(toCents(b.total) + extraC)
   const issueDate = opts.issueDate ?? todayISO()
   const dueDate = opts.dueDate ?? (await defaultDueDate(period, issueDate, db))
   const invoiceNo = await nextNumber(db, 'invoice_no_seq', 'INV')
@@ -166,9 +178,14 @@ export async function createInvoiceForStudent(
   const inv = await one(
     `INSERT INTO invoices (invoice_no, student_id, period, issue_date, due_date, subtotal, discount, total, status, notes, created_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [invoiceNo, studentId, period, issueDate, dueDate, b.subtotal, discountTotal, b.total, b.total === 0 ? 'paid' : 'unpaid', opts.notes ?? null, opts.userId],
+    [invoiceNo, studentId, period, issueDate, dueDate, subtotal, discountTotal, total, total === 0 ? 'paid' : 'unpaid', opts.notes ?? null, opts.userId],
     db,
   )
+  for (const x of extras) {
+    await db.query('INSERT INTO invoice_items (invoice_id, item_type, description, amount) VALUES ($1,$2,$3,$4)', [
+      inv.id, x.type, LINE_LABELS[x.type], fromCents(toCents(x.amount)),
+    ])
+  }
   for (const line of b.lines) {
     await db.query('INSERT INTO invoice_items (invoice_id, item_type, description, amount) VALUES ($1,$2,$3,$4)', [
       inv.id,
