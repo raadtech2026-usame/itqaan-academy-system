@@ -1,0 +1,85 @@
+import { Link } from 'react-router-dom'
+import { Avatar, Card, EmptyState, ErrorState, Spinner, TableWrap, td, th } from '../ui'
+import { JuzBar, StatusBadge, useJuzLabel, type Progress } from '../../lib/hifdh'
+import { shortDate } from '../../lib/format'
+import { useApi } from '../../lib/hooks'
+import { useT } from '../../lib/i18n'
+
+interface BoardRow {
+  studentId: number
+  fullName: string
+  admissionNo: string
+  gender: string
+  progress: Progress
+  lastExam: { score: number; exam_date: string } | null
+}
+
+/** Class overview: where every child is, and where they should be. */
+export function Board({ classId }: { classId: string }) {
+  const { t, lang } = useT()
+  const juzLabel = useJuzLabel()
+  const { data, error, loading, reload } = useApi<{ students: BoardRow[] }>('/hifdh/board', { classId })
+
+  if (error) return <ErrorState message={error.message} onRetry={reload} />
+  if (loading && !data) return <Spinner />
+  if (!data?.students.length) return <Card><EmptyState title={t('hif.noStudents')} /></Card>
+
+  const hifdh = data.students.filter((s) => s.progress.hasPlan)
+  const count = (st: string) => hifdh.filter((s) => s.progress.status === st).length
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-600">{t('hif.board.summary', { a: count('on_track'), b: count('behind'), c: count('ahead') })}</p>
+      <Card padded={false}>
+        <TableWrap>
+          <table className="w-full">
+            <thead className="bg-slate-50/70">
+              <tr>
+                <th className={th}>{t('hif.board.student')}</th>
+                <th className={th}>{t('hif.board.juz')}</th>
+                <th className={`${th} min-w-[150px]`}>{t('hif.progress')}</th>
+                <th className={th}>{t('hif.actual')}</th>
+                <th className={th}>{t('hif.board.expected')}</th>
+                <th className={th}>{t('hif.board.week')}</th>
+                <th className={th}>{t('hif.lastExam')}</th>
+                <th className={th}>{t('hif.board.status')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.students.map((s) => {
+                const p = s.progress
+                const isHifdh = p.hasPlan
+                return (
+                  <tr key={s.studentId} className="hover:bg-cream-50">
+                    <td className={td}>
+                      <Link to={`/hifdh/student/${s.studentId}`} className="flex items-center gap-2.5">
+                        <Avatar name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+                        <span>
+                          <span className="block text-sm font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</span>
+                          <span className="block text-[11px] text-slate-500">{s.admissionNo}</span>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className={td}>{isHifdh ? juzLabel(p.position.quranJuz) : '—'}</td>
+                    <td className={td}>{isHifdh ? <JuzBar progress={p} /> : null}</td>
+                    <td className={`${td} tabular`}>{isHifdh ? `${p.lines} (${p.position.percent}%)` : '—'}</td>
+                    <td className={`${td} tabular`}>{isHifdh && p.expected ? `${p.expected.min}–${p.expected.max}` : '—'}</td>
+                    <td className={`${td} tabular`}>{isHifdh ? p.weekLines : '—'}</td>
+                    <td className={`${td} tabular`}>
+                      {s.lastExam ? (
+                        <span title={shortDate(s.lastExam.exam_date, lang)}>{s.lastExam.score}</span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className={td}><StatusBadge status={p.status} /></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Card>
+    </div>
+  )
+}

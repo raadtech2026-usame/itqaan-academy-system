@@ -163,7 +163,7 @@ dashboardRouter.get('/teacher', requirePermission('attendance.read'), async (req
   const scope = await classScope(req.user!)
   const { workingDays } = await getSetting('school')
   const classes = await many(
-    `SELECT c.id, c.name, c.level, c.room, count(s.id)::int AS students, count(a.id)::int AS marked,
+    `SELECT c.id, c.name, c.level, c.room, c.hifdh_enabled, count(s.id)::int AS students, count(a.id)::int AS marked,
             count(a.id) FILTER (WHERE a.status = 'present')::int AS present,
             count(a.id) FILTER (WHERE a.status = 'absent')::int AS absent,
             count(a.id) FILTER (WHERE a.status = 'late')::int AS late,

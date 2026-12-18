@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { many, one, pool, type Queryable } from '../../db.js'
+import { DEFAULT_EXAM_DAY, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz } from '../../../../shared/hifdh.js'
 import { money } from '../../lib/validate.js'
 
 /** Each settings key has a schema + defaults. Adding a module? Add its key here. */
@@ -30,6 +31,28 @@ export const settingsSchemas = {
     teacherCanViewMedicalNotes: z.boolean(),
     teacherAttendanceEditDays: z.coerce.number().int().min(0).max(60),
   }),
+  /** Qur'an memorisation rules (Jadwalka Xifdinta): pace table, schedule days, juz order. */
+  hifdh: z.object({
+    pace: z
+      .array(
+        z
+          .object({
+            fromJuz: z.coerce.number().int().min(1).max(30),
+            toJuz: z.coerce.number().int().min(1).max(30),
+            minLines: z.coerce.number().int().min(1).max(300),
+            maxLines: z.coerce.number().int().min(1).max(300),
+          })
+          .refine((r) => r.maxLines >= r.minLines, { message: 'Max lines must be at least min lines', path: ['maxLines'] }),
+      )
+      .min(1)
+      .max(30)
+      .refine(paceCoversAllJuz, { message: 'The pace table must cover juz 1 to 30 with no gaps' }),
+    /** JS weekdays on which new memorisation + review happen. */
+    newDays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    /** JS weekday of the weekly exam & competition. */
+    examDay: z.number().int().min(0).max(6),
+    juzOrder: z.enum(JUZ_ORDERS),
+  }),
 } as const
 
 export type SettingsKey = keyof typeof settingsSchemas
@@ -59,6 +82,12 @@ export const settingsDefaults: Settings = {
     teacherCanViewGuardianContact: true,
     teacherCanViewMedicalNotes: true,
     teacherAttendanceEditDays: 7,
+  },
+  hifdh: {
+    pace: DEFAULT_PACE,
+    newDays: DEFAULT_NEW_DAYS,
+    examDay: DEFAULT_EXAM_DAY,
+    juzOrder: 'desc',
   },
 }
 

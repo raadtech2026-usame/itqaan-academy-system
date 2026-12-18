@@ -50,5 +50,9 @@ export const PERMISSIONS = [
   'expenses.read',
   'expenses.write',
   'staff.manage',
+  'schedule.read',
+  'schedule.write',
+  'hifdh.read',
+  'hifdh.write',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]

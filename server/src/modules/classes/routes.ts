@@ -19,6 +19,8 @@ const classSchema = z.object({
   capacity: z.coerce.number().int().positive().max(500).nullable().optional().transform((v) => v ?? null),
   defaultTuition: money.nullable().optional().transform((v) => v ?? null),
   isActive: z.boolean().default(true),
+  /** Uses the Qur'an hifdh module (Xanaano / Higgaad classes do not). */
+  hifdhEnabled: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0),
   teacherIds: z.array(z.coerce.number().int().positive()).max(20).default([]),
 })
@@ -28,7 +30,7 @@ classesRouter.get('/', requirePermission('classes.read'), async (req, res) => {
   const scope = await classScope(req.user!)
   const includeInactive = req.query.all === '1' && req.user!.role === 'admin'
   const rows = await many(
-    `SELECT c.id, c.name, c.level, c.age_range, c.room, c.capacity, c.default_tuition, c.is_active, c.sort_order,
+    `SELECT c.id, c.name, c.level, c.age_range, c.room, c.capacity, c.default_tuition, c.is_active, c.hifdh_enabled, c.sort_order,
             (SELECT count(*)::int FROM students s WHERE s.class_id = c.id AND s.status = 'active') AS student_count,
             (SELECT count(*)::int FROM attendance_records a
                JOIN students s ON s.id = a.student_id AND s.status = 'active'
@@ -60,9 +62,9 @@ classesRouter.post('/', requirePermission('classes.write'), async (req, res) => 
   const d = classSchema.parse(req.body)
   const row = await tx(async (c) => {
     const r = await one(
-      `INSERT INTO classes (name, level, age_range, room, capacity, default_tuition, is_active, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [d.name, d.level, d.ageRange, d.room, d.capacity, d.defaultTuition, d.isActive, d.sortOrder],
+      `INSERT INTO classes (name, level, age_range, room, capacity, default_tuition, is_active, sort_order, hifdh_enabled)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [d.name, d.level, d.ageRange, d.room, d.capacity, d.defaultTuition, d.isActive, d.sortOrder, d.hifdhEnabled],
       c,
     )
     await saveTeachers(c, r.id, d.teacherIds)
@@ -78,8 +80,8 @@ classesRouter.put('/:id', requirePermission('classes.write'), async (req, res) =
   const row = await tx(async (c) => {
     const r = await one(
       `UPDATE classes SET name=$1, level=$2, age_range=$3, room=$4, capacity=$5, default_tuition=$6, is_active=$7,
-              sort_order=$8, updated_at=now() WHERE id=$9 RETURNING *`,
-      [d.name, d.level, d.ageRange, d.room, d.capacity, d.defaultTuition, d.isActive, d.sortOrder, id],
+              sort_order=$8, hifdh_enabled=$10, updated_at=now() WHERE id=$9 RETURNING *`,
+      [d.name, d.level, d.ageRange, d.room, d.capacity, d.defaultTuition, d.isActive, d.sortOrder, id, d.hifdhEnabled],
       c,
     )
     if (!r) throw notFound('Class')

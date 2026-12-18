@@ -16,6 +16,10 @@ const Fees = lazy(() => import('./pages/Fees'))
 const Staff = lazy(() => import('./pages/Staff'))
 const Families = lazy(() => import('./pages/Families'))
 const Classes = lazy(() => import('./pages/Classes'))
+const Schedule = lazy(() => import('./pages/Schedule'))
+const Hifdh = lazy(() => import('./pages/Hifdh'))
+const HifdhStudent = lazy(() => import('./pages/HifdhStudent'))
+const Guide = lazy(() => import('./pages/Guide'))
 const Reports = lazy(() => import('./pages/Reports'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
@@ -56,6 +60,10 @@ export default function App() {
           <Route path="students/:id" element={<Guard permission="students.read"><StudentDetail /></Guard>} />
           <Route path="enroll" element={<Guard permission="students.write"><Enroll /></Guard>} />
           <Route path="attendance" element={<Guard permission="attendance.write"><Attendance /></Guard>} />
+          <Route path="guide" element={<Guide />} />
+          <Route path="schedule" element={<Guard permission="schedule.read"><Schedule /></Guard>} />
+          <Route path="hifdh" element={<Guard permission="hifdh.read"><Hifdh /></Guard>} />
+          <Route path="hifdh/student/:id" element={<Guard permission="hifdh.read"><HifdhStudent /></Guard>} />
           <Route path="fees" element={<Guard permission="fees.read"><Fees /></Guard>} />
           <Route path="fees/invoices/:id" element={<Guard permission="fees.read"><Fees /></Guard>} />
           <Route path="staff" element={<Guard permission="staff.manage"><Staff /></Guard>} />

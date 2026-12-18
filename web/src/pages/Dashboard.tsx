@@ -1,6 +1,8 @@
 import {
   AlertCircle,
   ArrowRight,
+  BookOpenCheck,
+  CalendarClock,
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -458,7 +460,7 @@ function AdminDashboard() {
 interface TeacherSummary {
   today: string
   isWorkingDay: boolean
-  classes: { id: number; name: string; level: string | null; room: string | null; students: number; marked: number; present: number; absent: number; late: number; excused: number }[]
+  classes: { id: number; name: string; level: string | null; room: string | null; hifdh_enabled: boolean; students: number; marked: number; present: number; absent: number; late: number; excused: number }[]
   trend: { date: string; rate: number | null; marked: number }[]
   frequentAbsence: { id: number; full_name: string; class_name: string; absences: number }[]
 }
@@ -518,7 +520,11 @@ function TeacherDashboard() {
                     ))}
                   </div>
                 )}
-                <Link to={`/attendance?classId=${c.id}`} className="mt-5">
+                <div className="mt-5 grid grid-cols-2 gap-2">
+                  {c.hifdh_enabled && <Link to={`/hifdh?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<BookOpenCheck className="h-4 w-4" />}>{t('nav.hifdh')}</Button></Link>}
+                  <Link className={c.hifdh_enabled ? '' : 'col-span-2'} to={`/schedule?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<CalendarClock className="h-4 w-4" />}>{t('nav.schedule')}</Button></Link>
+                </div>
+                <Link to={`/attendance?classId=${c.id}`} className="mt-2">
                   <Button className="w-full" variant={done ? 'secondary' : 'primary'} icon={<ClipboardCheck className="h-4 w-4" />}>
                     {done ? t('dash.teacher.update') : t('dash.teacher.take')}
                     <ArrowRight className="h-4 w-4" />

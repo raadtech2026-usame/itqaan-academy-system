@@ -7,7 +7,7 @@ import type { Permission, Role } from '../../../../shared/constants.js'
  */
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[] | '*'> = {
   admin: '*',
-  teacher: ['dashboard.teacher', 'students.read', 'classes.read', 'attendance.read', 'attendance.write'],
+  teacher: ['dashboard.teacher', 'students.read', 'classes.read', 'attendance.read', 'attendance.write', 'schedule.read', 'schedule.write', 'hifdh.read', 'hifdh.write'],
 }
 
 export function can(role: Role, permission: Permission): boolean {

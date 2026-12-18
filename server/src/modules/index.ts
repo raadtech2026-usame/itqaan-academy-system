@@ -7,6 +7,8 @@ import { expensesRouter } from './expenses/routes.js'
 import { feesRouter } from './fees/routes.js'
 import { guardiansRouter } from './guardians/routes.js'
 import { staffRouter } from './staff/routes.js'
+import { hifdhRouter } from './hifdh/routes.js'
+import { scheduleRouter } from './schedule/routes.js'
 import { healthRouter } from './health/routes.js'
 import { reportsRouter } from './reports/routes.js'
 import { settingsRouter } from './settings/routes.js'
@@ -39,6 +41,8 @@ export const modules: AppModule[] = [
   { name: 'fees', basePath: 'fees', router: feesRouter },
   { name: 'expenses', basePath: 'expenses', router: expensesRouter },
   { name: 'attendance', basePath: 'attendance', router: attendanceRouter },
+  { name: 'schedule', basePath: 'schedule', router: scheduleRouter },
+  { name: 'hifdh', basePath: 'hifdh', router: hifdhRouter },
   { name: 'dashboard', basePath: 'dashboard', router: dashboardRouter },
   { name: 'reports', basePath: 'reports', router: reportsRouter },
 ]

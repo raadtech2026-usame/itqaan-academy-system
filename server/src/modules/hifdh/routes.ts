@@ -1,0 +1,424 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { expectedSeries, HIFDH_RESULTS, positionOf, seqJuzOf, TOTAL_LINES, quranJuzOf } from '../../../../shared/hifdh.js'
+import { validAyah } from '../../../../shared/quran.js'
+import { many, one, tx } from '../../db.js'
+import { logActivity } from '../../lib/activity.js'
+import { diffDays, todayISO, weekday } from '../../lib/dates.js'
+import { badRequest, forbidden, notFound } from '../../lib/errors.js'
+import { isoDate, optionalText, parseId } from '../../lib/validate.js'
+import { requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
+import { assertClassAccess } from '../auth/scope.js'
+import { getSetting } from '../settings/service.js'
+import { assertHifdhClass, dayFlags, loadProgress, studentWithAccess } from './service.js'
+
+export const hifdhRouter = Router()
+hifdhRouter.use(requireAuth, requirePermission('hifdh.read'))
+
+const classQuery = z.object({ classId: z.coerce.number().int().positive(), date: isoDate.optional() })
+
+/** Teachers may record/change a day within the same window as attendance; admins always. */
+async function editableOn(user: SessionUser, date: string): Promise<boolean> {
+  const today = todayISO()
+  if (date > today) return false
+  if (user.role === 'admin') return true
+  const { teacherAttendanceEditDays } = await getSetting('permissions')
+  return diffDays(today, date) <= teacherAttendanceEditDays
+}
+
+async function assertEditable(user: SessionUser, date: string) {
+  if (date > todayISO()) throw badRequest('Cannot record a future date')
+  if (!(await editableOn(user, date))) {
+    const { teacherAttendanceEditDays } = await getSetting('permissions')
+    throw forbidden(`Teachers can only record or change a day within ${teacherAttendanceEditDays} days`)
+  }
+}
+
+// ───────────────────────── Config ─────────────────────────
+
+hifdhRouter.get('/config', async (req, res) => {
+  const [cfg, perms] = await Promise.all([getSetting('hifdh'), getSetting('permissions')])
+  res.json({ ...cfg, canManage: req.user!.role === 'admin', teacherEditDays: perms.teacherAttendanceEditDays })
+})
+
+// ───────────────────────── Daily sheet ─────────────────────────
+
+const rangeFields = {
+  surahFrom: z.coerce.number().int().min(1).max(114).nullable().optional(),
+  ayahFrom: z.coerce.number().int().min(1).nullable().optional(),
+  surahTo: z.coerce.number().int().min(1).max(114).nullable().optional(),
+  ayahTo: z.coerce.number().int().min(1).nullable().optional(),
+}
+
+const entrySchema = z.object({
+  ...rangeFields,
+  lines: z.coerce.number().int().min(0).max(300).default(0),
+  result: z.enum(HIFDH_RESULTS),
+  note: optionalText(255),
+})
+type EntryInput = z.infer<typeof entrySchema>
+
+const sheetSchema = z.object({
+  classId: z.coerce.number().int().positive(),
+  date: isoDate,
+  records: z
+    .array(
+      z.object({
+        studentId: z.coerce.number().int().positive(),
+        /** undefined = leave as is, null = remove, object = save. */
+        sabaq: entrySchema.nullable().optional(),
+        murajaca: entrySchema.nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(300),
+})
+
+const mapEntry = (e: any) =>
+  e
+    ? {
+        surahFrom: e.surah_from,
+        ayahFrom: e.ayah_from,
+        surahTo: e.surah_to,
+        ayahTo: e.ayah_to,
+        lines: e.lines,
+        result: e.result,
+        note: e.note,
+      }
+    : null
+
+hifdhRouter.get('/sheet', async (req, res) => {
+  const { classId, date = todayISO() } = classQuery.parse(req.query)
+  await assertClassAccess(req.user!, classId)
+  await assertHifdhClass(classId)
+  const cls = await one('SELECT id, name, level FROM classes WHERE id = $1', [classId])
+  if (!cls) throw notFound('Class')
+  const cfg = await getSetting('hifdh')
+
+  const students = await many(
+    `SELECT s.id AS student_id, s.full_name, s.admission_no, s.gender, a.status AS attendance
+       FROM students s
+       LEFT JOIN attendance_records a ON a.student_id = s.id AND a.attendance_date = $2
+      WHERE s.class_id = $1 AND s.status = 'active' AND s.enrollment_date <= $2
+      ORDER BY s.full_name`,
+    [classId, date],
+  )
+  const ids = students.map((s) => s.student_id as number)
+  const [entries, progress] = await Promise.all([
+    ids.length ? many('SELECT * FROM hifdh_entries WHERE student_id = ANY($1::int[]) AND entry_date = $2', [ids, date]) : [],
+    loadProgress(ids, cfg, todayISO()),
+  ])
+
+  const wd = weekday(date)
+  res.json({
+    class: cls,
+    date,
+    dayType: cfg.newDays.includes(wd) ? 'new' : wd === cfg.examDay ? 'exam' : 'off',
+    editable: await editableOn(req.user!, date),
+    students: students.map((s) => ({
+      studentId: s.student_id,
+      fullName: s.full_name,
+      admissionNo: s.admission_no,
+      gender: s.gender,
+      attendance: s.attendance,
+      progress: progress.get(s.student_id),
+      sabaq: mapEntry(entries.find((e: any) => e.student_id === s.student_id && e.kind === 'sabaq')),
+      murajaca: mapEntry(entries.find((e: any) => e.student_id === s.student_id && e.kind === 'murajaca')),
+    })),
+  })
+})
+
+/** Checks an entry against the student's track and returns the DB values. */
+function entryValues(e: EntryInput, kind: 'sabaq' | 'murajaca', who: string) {
+  if (e.result === 'not_done') {
+    return { surahFrom: null, ayahFrom: null, surahTo: null, ayahTo: null, lines: 0 }
+  }
+  const { surahFrom, ayahFrom, surahTo, ayahTo } = e
+  if (!surahFrom || !ayahFrom || !surahTo || !ayahTo) throw badRequest(`${who}: choose where the lesson starts and ends`)
+  if (!validAyah(surahFrom, ayahFrom) || !validAyah(surahTo, ayahTo)) throw badRequest(`${who}: that ayah does not exist in the surah`)
+  if (surahFrom === surahTo && ayahTo < ayahFrom) throw badRequest(`${who}: the end comes before the start`)
+  if (kind === 'sabaq' && e.lines < 1) throw badRequest(`${who}: enter the number of lines (sadar)`)
+  return { surahFrom, ayahFrom, surahTo, ayahTo, lines: e.lines }
+}
+
+hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => {
+  const d = sheetSchema.parse(req.body)
+  await assertClassAccess(req.user!, d.classId)
+  await assertHifdhClass(d.classId)
+  await assertEditable(req.user!, d.date)
+
+  const ids = d.records.map((r) => r.studentId)
+  const valid = await many<{ id: number; full_name: string; has_plan: boolean }>(
+    `SELECT s.id, s.full_name, (p.student_id IS NOT NULL) AS has_plan
+       FROM students s LEFT JOIN student_hifdh_plans p ON p.student_id = s.id
+      WHERE s.id = ANY($1::int[]) AND s.class_id = $2 AND s.status = 'active'`,
+    [ids, d.classId],
+  )
+  const by = new Map(valid.map((v) => [v.id, v]))
+  let saved = 0
+  await tx(async (c) => {
+    for (const r of d.records) {
+      const st = by.get(r.studentId)
+      if (!st) throw badRequest('A student in the list is not in this class')
+      for (const kind of ['sabaq', 'murajaca'] as const) {
+        const e = r[kind]
+        if (e === undefined) continue
+        if (e === null) {
+          await c.query('DELETE FROM hifdh_entries WHERE student_id = $1 AND entry_date = $2 AND kind = $3', [r.studentId, d.date, kind])
+          continue
+        }
+        const v = entryValues(e, kind, st.full_name)
+        if (!st.has_plan) {
+          // Every child in a Qur'an class memorises: the plan starts with the first entry.
+          await c.query('INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, updated_by) VALUES ($1,$2,0,$3) ON CONFLICT DO NOTHING', [r.studentId, d.date, req.user!.id])
+          st.has_plan = true
+        }
+        await c.query(
+          `INSERT INTO hifdh_entries (student_id, entry_date, kind, surah_from, ayah_from, surah_to, ayah_to, lines, result, note, recorded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           ON CONFLICT (student_id, entry_date, kind) DO UPDATE SET
+             surah_from = EXCLUDED.surah_from, ayah_from = EXCLUDED.ayah_from, surah_to = EXCLUDED.surah_to,
+             ayah_to = EXCLUDED.ayah_to, lines = EXCLUDED.lines,
+             result = EXCLUDED.result, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, updated_at = now()`,
+          [r.studentId, d.date, kind, v.surahFrom, v.ayahFrom, v.surahTo, v.ayahTo, v.lines, e.result, e.note, req.user!.id],
+        )
+        saved++
+      }
+    }
+    await logActivity({ userId: req.user!.id, action: 'hifdh.record', entity: 'class', entityId: d.classId, summary: `Hifdh ${d.date}: ${saved} entries`, details: { students: ids.length } }, c)
+  })
+  res.json({ saved })
+})
+
+// ───────────────────────── Class progress board ─────────────────────────
+
+hifdhRouter.get('/board', async (req, res) => {
+  const { classId } = classQuery.parse(req.query)
+  await assertClassAccess(req.user!, classId)
+  await assertHifdhClass(classId)
+  const cfg = await getSetting('hifdh')
+  const students = await many(
+    `SELECT id, full_name, admission_no, gender FROM students WHERE class_id = $1 AND status = 'active' ORDER BY full_name`,
+    [classId],
+  )
+  const progress = await loadProgress(
+    students.map((s) => s.id),
+    cfg,
+    todayISO(),
+  )
+  const latest = students.length
+    ? await many<{ student_id: number; score: number; exam_date: string }>(
+        `SELECT DISTINCT ON (student_id) student_id, score, exam_date FROM hifdh_exams
+          WHERE student_id = ANY($1::int[]) ORDER BY student_id, exam_date DESC`,
+        [students.map((s) => s.id)],
+      )
+    : []
+  res.json({
+    students: students.map((s) => ({
+      studentId: s.id,
+      fullName: s.full_name,
+      admissionNo: s.admission_no,
+      gender: s.gender,
+      progress: progress.get(s.id),
+      lastExam: latest.find((l) => l.student_id === s.id) ?? null,
+    })),
+  })
+})
+
+// ───────────────────────── Weekly exam & competition ─────────────────────────
+
+const examSheetSchema = z.object({
+  classId: z.coerce.number().int().positive(),
+  date: isoDate,
+  records: z
+    .array(
+      z.object({
+        studentId: z.coerce.number().int().positive(),
+        /** null = remove the result. */
+        score: z.coerce.number().int().min(0).max(100).nullable(),
+        scope: optionalText(200),
+        note: optionalText(255),
+      }),
+    )
+    .min(1)
+    .max(300),
+})
+
+hifdhRouter.get('/exams/sheet', async (req, res) => {
+  const { classId, date = todayISO() } = classQuery.parse(req.query)
+  await assertClassAccess(req.user!, classId)
+  await assertHifdhClass(classId)
+  const cls = await one('SELECT id, name, level FROM classes WHERE id = $1', [classId])
+  if (!cls) throw notFound('Class')
+  const cfg = await getSetting('hifdh')
+  const rows = await many(
+    `SELECT s.id AS student_id, s.full_name, s.admission_no, s.gender, a.status AS attendance,
+            e.score, e.scope, e.note,
+            CASE WHEN e.score IS NULL THEN NULL
+                 ELSE 1 + (SELECT count(*) FROM hifdh_exams e2 JOIN students s2 ON s2.id = e2.student_id
+                            WHERE s2.class_id = $1 AND e2.exam_date = $2 AND e2.score > e.score)::int END AS rank
+       FROM students s
+       LEFT JOIN attendance_records a ON a.student_id = s.id AND a.attendance_date = $2
+       LEFT JOIN hifdh_exams e ON e.student_id = s.id AND e.exam_date = $2
+      WHERE s.class_id = $1 AND s.status = 'active' AND s.enrollment_date <= $2
+      ORDER BY s.full_name`,
+    [classId, date],
+  )
+  const progress = await loadProgress(
+    rows.map((r) => r.student_id),
+    cfg,
+    todayISO(),
+  )
+  res.json({
+    class: cls,
+    date,
+    isExamDay: weekday(date) === cfg.examDay,
+    editable: await editableOn(req.user!, date),
+    students: rows.map((r) => {
+      const p = progress.get(r.student_id)
+      return {
+        studentId: r.student_id,
+        fullName: r.full_name,
+        admissionNo: r.admission_no,
+        gender: r.gender,
+        attendance: r.attendance,
+        score: r.score,
+        scope: r.scope,
+        note: r.note,
+        rank: r.rank,
+        /** Hint for the "what was examined" box. */
+        currentJuz: p?.hasPlan ? p.position.quranJuz : null,
+      }
+    }),
+  })
+})
+
+hifdhRouter.put('/exams/sheet', requirePermission('hifdh.write'), async (req, res) => {
+  const d = examSheetSchema.parse(req.body)
+  await assertClassAccess(req.user!, d.classId)
+  await assertHifdhClass(d.classId)
+  await assertEditable(req.user!, d.date)
+  const ids = d.records.map((r) => r.studentId)
+  const valid = new Set(
+    (await many<{ id: number }>(`SELECT id FROM students WHERE id = ANY($1::int[]) AND class_id = $2 AND status = 'active'`, [ids, d.classId])).map((r) => r.id),
+  )
+  let saved = 0
+  await tx(async (c) => {
+    for (const r of d.records) {
+      if (!valid.has(r.studentId)) throw badRequest('A student in the list is not in this class')
+      if (r.score === null) {
+        await c.query('DELETE FROM hifdh_exams WHERE student_id = $1 AND exam_date = $2', [r.studentId, d.date])
+        continue
+      }
+      await c.query(
+        `INSERT INTO hifdh_exams (student_id, exam_date, scope, score, note, recorded_by) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (student_id, exam_date) DO UPDATE SET scope = EXCLUDED.scope, score = EXCLUDED.score,
+           note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, updated_at = now()`,
+        [r.studentId, d.date, r.scope, r.score, r.note, req.user!.id],
+      )
+      saved++
+    }
+    await logActivity({ userId: req.user!.id, action: 'hifdh.exam', entity: 'class', entityId: d.classId, summary: `Hifdh exam ${d.date}: ${saved} results` }, c)
+  })
+  res.json({ saved })
+})
+
+// ───────────────────────── One student ─────────────────────────
+
+const planSchema = z.object({
+  startDate: isoDate,
+  startLines: z.coerce.number().int().min(0).max(TOTAL_LINES).default(0),
+  dailyTarget: z.coerce.number().int().min(1).max(300).nullable().optional().transform((v) => v ?? null),
+  notes: optionalText(500),
+})
+
+hifdhRouter.put('/student/:id/plan', requirePermission('hifdh.write'), async (req, res) => {
+  const id = parseId(req.params.id)
+  const s = await studentWithAccess(req.user!, id)
+  const d = planSchema.parse(req.body)
+  if (d.startDate > todayISO()) throw badRequest('The start date cannot be in the future')
+  await tx(async (c) => {
+    await c.query(
+      `INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, daily_target, notes, updated_by)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (student_id) DO UPDATE SET start_date = EXCLUDED.start_date,
+         start_lines = EXCLUDED.start_lines, daily_target = EXCLUDED.daily_target, notes = EXCLUDED.notes,
+         updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [id, d.startDate, d.startLines, d.dailyTarget, d.notes, req.user!.id],
+    )
+    await logActivity({ userId: req.user!.id, action: 'hifdh.plan', entity: 'student', entityId: id, summary: `Hifdh plan for ${s.full_name}` }, c)
+  })
+  const cfg = await getSetting('hifdh')
+  res.json((await loadProgress([id], cfg, todayISO())).get(id))
+})
+
+hifdhRouter.get('/student/:id', async (req, res) => {
+  const id = parseId(req.params.id)
+  const s = await studentWithAccess(req.user!, id)
+  const cfg = await getSetting('hifdh')
+  const today = todayISO()
+  const progress = (await loadProgress([id], cfg, today)).get(id)!
+
+  const [entries, exams, allSabaq, absences] = await Promise.all([
+    many(
+      `SELECT e.*, u.full_name AS recorded_by_name FROM hifdh_entries e LEFT JOIN users u ON u.id = e.recorded_by
+        WHERE e.student_id = $1 ORDER BY e.entry_date DESC, e.kind LIMIT 120`,
+      [id],
+    ),
+    many(
+      `SELECT e.exam_date, e.score, e.scope, e.note,
+              1 + (SELECT count(*) FROM hifdh_exams e2 JOIN students s2 ON s2.id = e2.student_id
+                    WHERE s2.class_id = $2 AND e2.exam_date = e.exam_date AND e2.score > e.score)::int AS rank,
+              (SELECT count(*) FROM hifdh_exams e2 JOIN students s2 ON s2.id = e2.student_id
+                WHERE s2.class_id = $2 AND e2.exam_date = e.exam_date)::int AS participants
+         FROM hifdh_exams e WHERE e.student_id = $1 ORDER BY e.exam_date DESC LIMIT 40`,
+      [id, s.class_id],
+    ),
+    many<{ entry_date: string; lines: number }>(
+      `SELECT entry_date, sum(lines)::int AS lines FROM hifdh_entries
+        WHERE student_id = $1 AND kind = 'sabaq' AND result <> 'not_done' GROUP BY entry_date`,
+      [id],
+    ),
+    many<{ attendance_date: string }>(`SELECT attendance_date FROM attendance_records WHERE student_id = $1 AND status IN ('absent','excused')`, [id]),
+  ])
+
+  // Weekly series: where the child is vs. where they should be.
+  let series: { date: string; actual: number; expMin: number; expMax: number }[] = []
+  if (progress.hasPlan && progress.startDate) {
+    const { dates, flags } = dayFlags(progress.startDate, today, cfg, new Set(absences.map((a) => a.attendance_date)))
+    const exp = expectedSeries(cfg.pace, progress.startLines, flags, progress.dailyTarget)
+    const perDay = new Map(allSabaq.map((r) => [r.entry_date, r.lines]))
+    let actual = progress.startLines
+    dates.forEach((d, i) => {
+      actual = Math.min(TOTAL_LINES, actual + (perDay.get(d) ?? 0))
+      if (i % 7 === 6 || i === dates.length - 1) series.push({ date: d, actual, expMin: exp.min[i], expMax: exp.max[i] })
+    })
+    // Keep the chart light: at most ~60 points.
+    if (series.length > 60) {
+      const step = Math.ceil(series.length / 60)
+      series = series.filter((_, i) => i % step === 0 || i === series.length - 1)
+    }
+  }
+
+  // Per-juz completion for the map.
+  const juzMap = Array.from({ length: 30 }, (_, i) => {
+    const seq = i + 1
+    return {
+      seq,
+      quranJuz: quranJuzOf(seq, cfg.juzOrder),
+      lines: Math.max(0, Math.min(300, progress.lines - i * 300)),
+      current: seq === seqJuzOf(progress.lines) && progress.lines < TOTAL_LINES,
+    }
+  })
+
+  res.json({
+    student: { id: s.id, fullName: s.full_name, admissionNo: s.admission_no, gender: s.gender, dateOfBirth: s.date_of_birth, classId: s.class_id, className: s.class_name },
+    progress,
+    position: positionOf(progress.lines, cfg.juzOrder),
+    juzMap,
+    series,
+    entries: entries.map((e: any) => ({ date: e.entry_date, kind: e.kind, ...mapEntry(e), recordedBy: e.recorded_by_name })),
+    exams: exams.map((e: any) => ({ date: e.exam_date, score: e.score, scope: e.scope, note: e.note, rank: e.rank, participants: e.participants })),
+    canWrite: req.user!.role === 'admin' || (await one('SELECT 1 FROM class_teachers WHERE class_id = $1 AND teacher_id = $2', [s.class_id, req.user!.id])) !== null,
+  })
+})

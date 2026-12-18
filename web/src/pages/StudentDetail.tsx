@@ -5,6 +5,7 @@ import type { EnrollmentField } from '../components/CustomFields'
 import { StudentFormSections, studentFromDetail, studentPayload, type StudentFormState } from '../components/StudentForm'
 import { openPreviewTab, previewStudentFormPdf } from '../lib/pdf'
 import { FeePlanEditor, feePlanFromServer, feePlanPayload, FeeSummary, useFeeBreakdown, type FeePlanState } from '../components/FeePlanEditor'
+import { HifdhStudentCard } from '../components/hifdh/StudentCard'
 import { Alert, Avatar, Badge, Button, Card, ErrorState, InvoiceStatusBadge, Modal, Spinner, TableWrap, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -316,6 +317,7 @@ export default function StudentDetail() {
               <p className="text-sm text-slate-500">{t('fam.noSiblings')}</p>
             )}
           </Card>
+          {can('hifdh.read') && <HifdhStudentCard studentId={s.id} />}
           {s.feePlan !== undefined && (
             <Card
               title={t('students.feePlan')}

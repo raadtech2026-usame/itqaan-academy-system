@@ -18,6 +18,7 @@ interface ClassRow {
   capacity: number | null
   default_tuition: number | null
   is_active: boolean
+  hifdh_enabled: boolean
   sort_order: number
   student_count: number
   teachers: { id: number; fullName: string }[]
@@ -54,7 +55,10 @@ export default function Classes() {
                     <h3 className="font-heading text-lg font-semibold text-charcoal-900">{c.name}</h3>
                     <p className="mt-0.5 text-xs text-slate-500">{c.level}</p>
                   </div>
-                  {!c.is_active ? <Badge>{t('common.inactive')}</Badge> : c.age_range ? <Badge tone="amber">{c.age_range} {t('students.years')}</Badge> : null}
+                  <div className="flex flex-col items-end gap-1">
+                    {!c.is_active ? <Badge>{t('common.inactive')}</Badge> : c.age_range ? <Badge tone="amber">{c.age_range} {t('students.years')}</Badge> : null}
+                    <Badge tone={c.hifdh_enabled ? 'green' : 'blue'}>{t(c.hifdh_enabled ? 'classes.program.quran' : 'classes.program.foundation')}</Badge>
+                  </div>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
                   <Link to={`/students?classId=${c.id}`} className="inline-flex items-center gap-1.5 hover:text-burgundy-800">
@@ -97,6 +101,7 @@ function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: 
     capacity: cls?.capacity ? String(cls.capacity) : '',
     defaultTuition: cls?.default_tuition != null ? String(cls.default_tuition) : '',
     isActive: cls?.is_active ?? true,
+    hifdhEnabled: cls?.hifdh_enabled ?? true,
     sortOrder: String(cls?.sort_order ?? 0),
     teacherIds: cls?.teachers.map((x) => x.id) ?? [],
   })
@@ -144,6 +149,25 @@ function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: 
     <Modal open onClose={onClose} title={cls ? `${t('common.edit')} — ${cls.name}` : t('classes.new')} size="lg">
       <form onSubmit={save} className="space-y-4">
         {msg && <Alert tone="red">{msg}</Alert>}
+        <Field label={t('classes.program')} required>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {([true, false] as const).map((q) => {
+              const on = f.hifdhEnabled === q
+              return (
+                <button
+                  key={String(q)}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => set('hifdhEnabled', q)}
+                  className={`rounded-xl border p-3 text-left transition ${on ? 'border-burgundy-700 bg-burgundy-50 ring-1 ring-burgundy-700' : 'border-slate-200 bg-white hover:border-burgundy-300'}`}
+                >
+                  <div className="text-sm font-bold text-charcoal-900">{t(q ? 'classes.program.quran' : 'classes.program.foundation')}</div>
+                  <div className="mt-0.5 text-xs text-slate-500">{t(q ? 'classes.program.quranHint' : 'classes.program.foundationHint')}</div>
+                </button>
+              )
+            })}
+          </div>
+        </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('common.name')} required error={errors.name}>
             <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} required />
