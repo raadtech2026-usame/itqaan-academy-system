@@ -1,10 +1,11 @@
 import { BarChart3, HeartPulse } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Card, EmptyState, ErrorState, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
+import { Alert, Badge, Card, EmptyState, ErrorState, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { STATUS_COLORS } from '../lib/colors'
 import { ageFrom, date, money, todayISO } from '../lib/format'
+import { StatusBadge, type Group } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import { useT, type TKey } from '../lib/i18n'
 import { PdfReport } from '../lib/pdf'
@@ -53,7 +54,7 @@ interface RosterRow {
 }
 interface HealthRow { admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; medical_notes: string | null; regular_medication: string | null; things_to_avoid: string | null; allergies: string | null }
 
-type Tab = 'overview' | 'attendance' | 'payments' | 'balances' | 'roster' | 'health' | 'profit'
+type Tab = 'overview' | 'attendance' | 'education' | 'payments' | 'balances' | 'roster' | 'health' | 'profit'
 
 // ───────────── Shared filter state ─────────────
 
@@ -136,6 +137,7 @@ export default function Reports() {
   const tabs: { key: Tab; label: TKey; show: boolean }[] = [
     { key: 'overview', label: 'reports.overview', show: admin },
     { key: 'attendance', label: 'reports.attendance', show: true },
+    { key: 'education', label: 'reports.education', show: can('hifdh.read') },
     { key: 'payments', label: 'reports.payments', show: admin },
     { key: 'balances', label: 'reports.balances', show: admin },
     { key: 'roster', label: 'reports.roster', show: true },
@@ -167,6 +169,7 @@ export default function Reports() {
       <Tabs value={tab} onChange={setTab} tabs={visible.map((x) => ({ value: x.key, label: t(x.label) }))} />
       {tab === 'overview' && <OverviewReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
       {tab === 'attendance' && <AttendanceReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
+      {tab === 'education' && <EducationReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
       {tab === 'payments' && <PaymentsReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
       {tab === 'balances' && <BalancesReport f={f} setF={setF} classes={cls} className={className} />}
       {tab === 'roster' && <RosterReport f={f} setF={setF} classes={cls} className={className} />}
@@ -795,6 +798,237 @@ function HealthReport({ f, setF, classes, className }: ReportProps & { className
               </dl>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ───────────── Education (Qur'an hifdh) ─────────────
+
+interface EduStudent {
+  id: number; fullName: string; admissionNo: string; classId: number; className: string; groupId: number | null; groupName: string | null
+  hasPlan: boolean; status: Parameters<typeof StatusBadge>[0]['status']; juz: number; overallPercent: number; lines: number
+  expected: { min: number; max: number } | null; gapLines: number
+  level: { name: string; percent: number; juzFrom: number; juzTo: number } | null; quota: number | null
+  periodLines: number; scheduledDays: number; sabaqDone: number; sabaqMissed: number; murajacaDone: number; murajacaMissed: number
+  absentDays: number; examCount: number; examAvg: number | null; examBest: number | null
+  subacCount: number; subacMistakes: number; subacAvg: number | null
+}
+interface EduSubac {
+  sessionId: number; date: string; juzFrom: number; juzTo: number; className: string; groupName: string | null
+  studentId: number; fullName: string; mistakes: number; points: number; rank: number; participants: number
+}
+type EduView = 'summary' | 'students' | 'subac'
+
+const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null)
+const juzRange = (a: number, b: number) => (a === b ? String(a) : `${a}-${b}`)
+
+function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
+  const { t } = useT()
+  const { app } = useAuth()
+  const [view, setView] = useState<EduView>('summary')
+  const [groupId, setGroupId] = useState('')
+  const [studentId, setStudentId] = useState('')
+  const groups = useApi<Group[]>(f.classId ? '/hifdh/groups' : null, { classId: f.classId })
+  const { data, error, loading, reload } = useApi<{ students: EduStudent[]; subac: EduSubac[] }>('/reports/hifdh', {
+    from: f.from, to: f.to, classId: f.classId || undefined, groupId: groupId || undefined, studentId: studentId || undefined,
+  })
+  const pdf = usePdfPreview()
+  const xls = useExcelExport()
+  const students = data?.students ?? []
+  const subac = data?.subac ?? []
+
+  // Keep the student picker filled even after one student is chosen.
+  const [options, setOptions] = useState<{ id: number; name: string }[]>([])
+  useEffect(() => {
+    if (data && !studentId) setOptions(data.students.map((s) => ({ id: s.id, name: s.fullName })))
+  }, [data, studentId])
+  useEffect(() => { setGroupId(''); setStudentId('') }, [f.classId])
+  useEffect(() => { setStudentId('') }, [groupId])
+
+  const started = students.filter((s) => s.hasPlan)
+  const good = started.filter((s) => s.status === 'on_track' || s.status === 'ahead').length
+  const behind = started.filter((s) => s.status === 'behind').length
+  const newLines = students.reduce((a, s) => a + s.periodLines, 0)
+  const avgOverall = avg(started.map((s) => s.overallPercent))
+
+  // Overview rows: one per class + group.
+  const summary = useMemo(() => {
+    const map = new Map<string, { class: string; group: string | null; list: EduStudent[] }>()
+    for (const s of students) {
+      const key = `${s.classId}:${s.groupId ?? 'none'}`
+      if (!map.has(key)) map.set(key, { class: s.className, group: s.groupName, list: [] })
+      map.get(key)!.list.push(s)
+    }
+    return [...map.values()].map((g) => {
+      const st = g.list.filter((s) => s.hasPlan)
+      return {
+        class: g.class,
+        group: g.group ?? t('er.noGroup'),
+        members: g.list.length,
+        levels: [...new Set(g.list.map((s) => s.level?.name).filter(Boolean))].join(', ') || '—',
+        levelPct: avg(st.filter((s) => s.level).map((s) => s.level!.percent)),
+        overall: avg(st.map((s) => s.overallPercent)),
+        period: g.list.reduce((a, s) => a + s.periodLines, 0),
+        onTrack: st.filter((s) => s.status === 'on_track' || s.status === 'ahead').length,
+        behind: st.filter((s) => s.status === 'behind').length,
+        sabaq: `${g.list.reduce((a, s) => a + s.sabaqDone, 0)} / ${g.list.reduce((a, s) => a + s.sabaqMissed, 0)}`,
+        rev: `${g.list.reduce((a, s) => a + s.murajacaDone, 0)} / ${g.list.reduce((a, s) => a + s.murajacaMissed, 0)}`,
+        exam: avg(g.list.filter((s) => s.examAvg !== null).map((s) => s.examAvg!)),
+        subacAvg: avg(g.list.filter((s) => s.subacAvg !== null).map((s) => s.subacAvg!)),
+      }
+    })
+  }, [students, t])
+
+  const sumHead = [t('common.class'), t('er.group'), t('er.col.level'), t('er.col.members'), t('er.col.levelPct'), t('er.col.overall'), t('er.col.period'), t('er.col.onTrack'), t('er.col.behind'), t('er.col.sabaq'), t('er.col.rev'), t('er.col.exam'), t('er.col.mistakes')]
+  const sumBody = summary.map((r) => [r.class, r.group, r.levels, r.members, r.levelPct === null ? '—' : `${r.levelPct}%`, r.overall === null ? '—' : `${r.overall}%`, r.period, r.onTrack, r.behind, r.sabaq, r.rev, r.exam ?? '—', r.subacAvg ?? '—'])
+  const stuHead = [t('nav.students'), t('common.class'), t('er.group'), t('er.col.level'), t('er.col.levelPct'), t('er.col.overall'), t('er.col.juzRange'), t('er.col.lines'), t('common.status'), t('er.col.period'), t('er.col.sabaq'), t('er.col.rev'), t('er.col.absent'), t('er.col.exam'), t('er.col.subac')]
+  const stuBody = students.map((s) => [
+    s.fullName, s.className, s.groupName ?? '—', s.level?.name ?? '—', s.level ? `${s.level.percent}%` : '—', s.hasPlan ? `${s.overallPercent}%` : '—', s.hasPlan ? s.juz : '—',
+    s.hasPlan ? `${s.lines}${s.expected ? ` / ${s.expected.min}-${s.expected.max}` : ''}` : '—', t(`hif.status.${s.status}` as TKey), s.periodLines,
+    `${s.sabaqDone} / ${s.sabaqMissed}`, `${s.murajacaDone} / ${s.murajacaMissed}`, s.absentDays, s.examAvg ?? '—', s.subacCount ? `${s.subacCount} · ${s.subacAvg}` : '—',
+  ])
+  const subHead = [t('common.date'), t('common.class'), t('er.group'), t('er.col.juzRange'), t('nav.students'), t('er.col.mistakes'), t('er.col.points'), t('er.col.rank')]
+  const subBody = subac.map((r) => [date(r.date, 'so'), r.className, r.groupName ?? '—', juzRange(r.juzFrom, r.juzTo), r.fullName, r.mistakes, r.points, `${r.rank}/${r.participants}`])
+
+  const subStudents = students.filter((s) => s.subacCount > 0)
+  const leaders = [...subStudents].sort((a, b) => (a.subacAvg! - b.subacAvg!) || a.fullName.localeCompare(b.fullName)).slice(0, 5)
+  const weakest = [...subStudents].sort((a, b) => (b.subacAvg! - a.subacAvg!) || a.fullName.localeCompare(b.fullName)).filter((s) => s.subacMistakes > 0).slice(0, 5)
+
+  function makeExcel() {
+    const cols = (h: string[]) => h.map((x) => ({ header: String(x) }))
+    xls.run('waxbarasho', t('reports.education'), scopeText, [
+      { name: t('er.excel.summary'), columns: cols(sumHead), rows: sumBody as (string | number | null)[][] },
+      { name: t('er.excel.students'), columns: cols(stuHead), rows: stuBody as (string | number | null)[][] },
+      { name: t('er.excel.subac'), columns: cols(subHead), rows: subBody as (string | number | null)[][] },
+    ])
+  }
+  async function makePdf() {
+    const r = await PdfReport.create({ app, title: t('reports.education'), subtitle: `${t('reports.range')}: ${scopeText}` })
+    r.kpis([
+      { label: t('er.kpi.students'), value: String(students.length) },
+      { label: t('er.kpi.good'), value: String(good) },
+      { label: t('er.kpi.behind'), value: String(behind) },
+      { label: t('er.kpi.lines'), value: String(newLines) },
+    ])
+    r.section(t('er.summary.title'))
+    r.table(sumHead, sumBody, { fontSize: 7 })
+    if (view !== 'summary' || students.length <= 40) {
+      r.section(t('er.view.students'))
+      r.table(stuHead, stuBody, { fontSize: 6.5 })
+    }
+    if (subac.length) {
+      r.section(t('er.subac.results'))
+      r.table(subHead, subBody, { align: ['left', 'left', 'left', 'left', 'left', 'right', 'right', 'right'], fontSize: 7.5 })
+    }
+    return [r, `waxbarasho-${f.from}_${f.to}.pdf`] as [PdfReport, string]
+  }
+
+  return (
+    <div>
+      <FilterBar f={f} setF={setF} classes={classes} actions={
+        <ExportButtons onPdf={() => pdf.run(null, makePdf)} pdfBusy={pdf.busy} onExcel={makeExcel} excelBusy={xls.busy} disabled={!students.length} />
+      } />
+      <div className="no-print mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label className="min-w-0">
+          <span className="label">{t('er.group')}</span>
+          <select className="input" value={groupId} disabled={!f.classId} onChange={(e) => setGroupId(e.target.value)}>
+            <option value="">{t('er.allGroups')}</option>
+            {groups.data?.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {f.classId && <option value="none">{t('er.noGroup')}</option>}
+          </select>
+        </label>
+        <label className="min-w-0">
+          <span className="label">{t('er.student')}</span>
+          <select className="input" value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+            <option value="">{t('er.allStudents')}</option>
+            {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>
+        <div className="flex items-end"><Segmented size="sm" value={view} onChange={setView} options={[
+          { value: 'summary', label: t('er.view.summary') }, { value: 'students', label: t('er.view.students') }, { value: 'subac', label: t('er.view.subac') },
+        ]} /></div>
+      </div>
+
+      {error ? <ErrorState message={error.message} onRetry={reload} /> : loading && !data ? <Spinner /> : !students.length ? <Card><EmptyState title={t('common.noResults')} /></Card> : (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <Kpi label={t('er.kpi.students')} value={students.length} />
+            <Kpi label={t('er.kpi.good')} value={good} />
+            <Kpi label={t('er.kpi.behind')} value={behind} />
+            <Kpi label={t('er.kpi.lines')} value={newLines} />
+            <Kpi label={t('er.kpi.avg')} value={avgOverall === null ? '—' : `${avgOverall}%`} />
+          </div>
+
+          {view === 'summary' && (
+            <Card title={t('er.summary.title')} padded={false}>
+              <TableWrap>
+                <table className="min-w-full divide-y divide-slate-100">
+                  <thead className="bg-slate-50/70"><tr>{sumHead.map((h, i) => <th key={i} className={`${th} ${i >= 3 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sumBody.map((row, i) => (
+                      <tr key={i} className="hover:bg-cream-50">
+                        {row.map((c, j) => <td key={j} className={`${td} ${j >= 3 ? 'tabular text-right' : j < 2 ? 'font-semibold text-charcoal-900' : ''}`}>{c}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </Card>
+          )}
+
+          {view === 'students' && (
+            <Card padded={false}>
+              <TableWrap>
+                <table className="min-w-full divide-y divide-slate-100">
+                  <thead className="bg-slate-50/70"><tr>{stuHead.map((h, i) => <th key={i} className={`${th} ${i >= 4 && i !== 8 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {students.map((s, i) => (
+                      <tr key={s.id} className="hover:bg-cream-50">
+                        <td className={td}><Link to={`/hifdh/student/${s.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</Link><div className="text-[11px] text-slate-500">{s.admissionNo}</div></td>
+                        {stuBody[i].slice(1, 7).map((c, j) => <td key={j} className={`${td} ${j >= 3 ? 'tabular text-right' : ''}`}>{c}</td>)}
+                        <td className={`${td} tabular text-right`}>{stuBody[i][7]}</td>
+                        <td className={td}>{s.hasPlan ? <StatusBadge status={s.status} /> : <Badge>{t('er.noPlan')}</Badge>}</td>
+                        {stuBody[i].slice(9).map((c, j) => <td key={j} className={`${td} tabular text-right`}>{c}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </Card>
+          )}
+
+          {view === 'subac' && (
+            !subac.length ? <Card><EmptyState title={t('er.subac.empty')} /></Card> : (
+              <>
+                <div className="grid gap-5 md:grid-cols-2">
+                  <Card title={t('er.subac.leaders')}>
+                    <ol className="space-y-1.5">{leaders.map((s, i) => (
+                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular text-slate-600">{s.subacCount} · {s.subacAvg}</span></li>
+                    ))}</ol>
+                  </Card>
+                  <Card title={t('er.subac.weakest')}>
+                    <ol className="space-y-1.5">{weakest.map((s, i) => (
+                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular font-semibold text-red-600">{s.subacMistakes} · {s.subacAvg}</span></li>
+                    ))}</ol>
+                  </Card>
+                </div>
+                <Card title={t('er.subac.results')} padded={false}>
+                  <TableWrap>
+                    <table className="min-w-full divide-y divide-slate-100">
+                      <thead className="bg-slate-50/70"><tr>{subHead.map((h, i) => <th key={i} className={`${th} ${i >= 5 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {subBody.map((row, i) => (
+                          <tr key={i} className="hover:bg-cream-50">{row.map((c, j) => <td key={j} className={`${td} ${j >= 5 ? 'tabular text-right' : ''} ${j === 5 && Number(c) >= 3 ? 'font-semibold text-red-600' : ''}`}>{c}</td>)}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </TableWrap>
+                </Card>
+              </>
+            )
+          )}
         </div>
       )}
     </div>

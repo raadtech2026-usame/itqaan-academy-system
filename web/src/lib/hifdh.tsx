@@ -15,7 +15,15 @@ export const RESULT_COLORS: Record<Result, string> = {
   not_done: SERIES.s1,
 }
 
+export interface ExamPartCfg {
+  key: string
+  so: string
+  en: string
+  max: number
+}
+
 export interface HifdhConfig {
+  scoring: { marks: { sabaq: number; murajaca: number; subacAm: number; subacPm: number }; examParts: ExamPartCfg[] }
   pace: PaceRow[]
   newDays: number[]
   examDay: number
@@ -33,9 +41,70 @@ export interface LastSabaq {
   lines: number
 }
 
+export interface Duration {
+  days: number
+  weeks: number
+  months: number
+}
+
+export interface LevelInfo {
+  id: number
+  name: string
+  juzFrom: number
+  juzTo: number
+  juzCount: number
+  totalLines: number
+  doneLines: number
+  percent: number
+  state: 'not_started' | 'in_progress' | 'done'
+  duration: Duration | null
+  remaining: Duration | null
+}
+
+export interface Level {
+  id: number
+  name: string
+  juzFrom: number
+  juzTo: number
+  dailyLines: number
+  days: number[]
+  notes: string | null
+  juzCount: number
+  totalLines: number
+  duration: Duration
+  groups: number
+  students: number
+}
+
+export interface Group {
+  id: number
+  classId: number
+  name: string
+  levelId: number | null
+  level: { id: number; name: string; juzFrom: number; juzTo: number } | null
+  dailyLines: number | null
+  days: number[] | null
+  quota: number | null
+  effectiveDays: number[]
+  members: number
+  memberIds: number[]
+  levelPercent: number
+  onTrack: number
+  behind: number
+}
+
 export interface Progress {
   studentId: number
   hasPlan: boolean
+  group: { id: number; name: string } | null
+  level: LevelInfo | null
+  ownLevelId: number | null
+  ownDays: number[] | null
+  quota: number | null
+  quotaSource: 'student' | 'group' | 'level' | 'pace'
+  days: number[]
+  baseDate: string | null
+  baseLines: number
   startDate: string | null
   startLines: number
   dailyTarget: number | null
@@ -119,6 +188,51 @@ export function JuzBar({ progress }: { progress: Progress }) {
         <div className="absolute inset-y-0 bg-amberGold-200/80" style={{ left: `${pct(exp.min)}%`, width: `${Math.max(1.5, pct(exp.max) - pct(exp.min))}%` }} />
       )}
       <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${actual}%`, background: color }} />
+    </div>
+  )
+}
+
+/** Weekday order shown to the academy: Saturday first (the week starts on Saturday). */
+export const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]
+
+export function useDaysText() {
+  const names = useDayNames()
+  return (days: readonly number[]) => WEEK_ORDER.filter((d) => days.includes(d)).map((d) => names[d]).join(' · ')
+}
+
+export function durationText(t: (k: TKey, v?: Record<string, string | number>) => string, d: Duration) {
+  return t('lv.duration', { days: d.days, weeks: d.weeks, months: d.months })
+}
+
+/** Plain progress bar for a level (0–100). */
+export function LevelBar({ percent, state }: { percent: number; state: LevelInfo['state'] }) {
+  return (
+    <div className="h-2.5 w-full min-w-[90px] overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${Math.round(percent)}%`}>
+      <div className="h-full rounded-full" style={{ width: `${percent}%`, background: state === 'done' ? SERIES.s3 : SERIES.s2 }} />
+    </div>
+  )
+}
+
+/** Weekday toggles (Saturday first). */
+export function DayChips({ value, onChange, disabled }: { value: number[]; onChange: (v: number[]) => void; disabled?: boolean }) {
+  const names = useDayNames()
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {WEEK_ORDER.map((d) => {
+        const on = value.includes(d)
+        return (
+          <button
+            key={d}
+            type="button"
+            disabled={disabled}
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== d) : [...value, d])}
+            className={`h-9 rounded-xl border px-3 text-xs font-bold transition ${on ? 'border-burgundy-800 bg-burgundy-800 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
+          >
+            {names[d]}
+          </button>
+        )
+      })}
     </div>
   )
 }

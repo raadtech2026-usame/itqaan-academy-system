@@ -15,6 +15,7 @@ interface ExamRow {
   gender: string
   attendance: string | null
   score: number | null
+  parts: Record<string, number> | null
   scope: string | null
   note: string | null
   currentJuz: number | null
@@ -27,7 +28,7 @@ interface ExamSheet {
   students: ExamRow[]
 }
 interface Draft {
-  score: string
+  parts: Record<string, string>
   scope: string
   note: string
 }
@@ -45,7 +46,7 @@ function ranks(scores: (number | null)[]): (number | null)[] {
 }
 
 export function Exams({ classId, config, canWrite }: { classId: string; config: HifdhConfig; canWrite: boolean }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
   const dayNames = useDayNames()
@@ -54,18 +55,25 @@ export function Exams({ classId, config, canWrite }: { classId: string; config: 
   const [rows, setRows] = useState<Record<number, Draft>>({})
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const parts = config.scoring.examParts
+  const totalMax = parts.reduce((a, p) => a + p.max, 0)
+  const partsOf = (s: ExamRow): Record<string, string> => Object.fromEntries(parts.map((p) => [p.key, s.parts && s.parts[p.key] !== undefined ? String(s.parts[p.key]) : '']))
+  const filled = (d: Draft) => Object.values(d.parts).some((v) => v !== '')
+  /** Sum of the parts; an exam saved before parts existed keeps its single score. */
+  const totalOf = (s: ExamRow, d: Draft | undefined): number | null => {
+    if (!d) return s.score
+    if (filled(d)) return Math.round(Object.values(d.parts).reduce((a, v) => a + (Number(v) || 0), 0))
+    return s.parts ? null : s.score
+  }
 
   useEffect(() => {
     if (!sheet.data) return
-    setRows(Object.fromEntries(sheet.data.students.map((s) => [s.studentId, { score: s.score === null ? '' : String(s.score), scope: s.scope ?? '', note: s.note ?? '' }])))
+    setRows(Object.fromEntries(sheet.data.students.map((s) => [s.studentId, { parts: partsOf(s), scope: s.scope ?? '', note: s.note ?? '' }])))
     setDirty(false)
   }, [sheet.data])
 
   const students = sheet.data?.students ?? []
-  const scoreList = students.map((s) => {
-    const v = rows[s.studentId]?.score
-    return v === undefined || v === '' ? null : Math.min(100, Number(v))
-  })
+  const scoreList = students.map((s) => totalOf(s, rows[s.studentId]))
   const rankList = useMemo(() => ranks(scoreList), [scoreList.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
   const scored = scoreList.filter((s): s is number => s !== null)
   const avg = scored.length ? Math.round((scored.reduce((a, b) => a + b, 0) / scored.length) * 10) / 10 : null
@@ -86,11 +94,14 @@ export function Exams({ classId, config, canWrite }: { classId: string; config: 
     const records = sheet.data.students
       .filter((s) => {
         const r = rows[s.studentId]
-        return r && (r.score !== (s.score === null ? '' : String(s.score)) || r.scope !== (s.scope ?? '') || r.note !== (s.note ?? ''))
+        return r && (JSON.stringify(r.parts) !== JSON.stringify(partsOf(s)) || r.scope !== (s.scope ?? '') || r.note !== (s.note ?? ''))
       })
       .map((s) => {
         const r = rows[s.studentId]
-        return { studentId: s.studentId, score: r.score === '' ? null : Math.min(100, Number(r.score)), scope: r.scope.trim() || null, note: r.note.trim() || null }
+        const base = { studentId: s.studentId, scope: r.scope.trim() || null, note: r.note.trim() || null }
+        if (filled(r)) return { ...base, score: null, parts: Object.fromEntries(Object.entries(r.parts).map(([k, v]) => [k, Number(v) || 0])) }
+        // Nothing typed: keep an old single-score exam, otherwise remove the result.
+        return { ...base, score: s.parts ? null : s.score, parts: null }
       })
     if (!records.length) return
     setSaving(true)
@@ -146,37 +157,47 @@ export function Exams({ classId, config, canWrite }: { classId: string; config: 
         <Card padded={false}>
           <ul className="divide-y divide-slate-100">
             {students.map((s, i) => {
-              const r = rows[s.studentId] ?? { score: '', scope: '', note: '' }
+              const r = rows[s.studentId] ?? { parts: {}, scope: '', note: '' }
               const absent = s.attendance === 'absent' || s.attendance === 'excused'
               return (
-                <li key={s.studentId} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                <li key={s.studentId} className="space-y-3 px-4 py-3 sm:px-5">
+                  <div className="flex items-center gap-3">
                     <Avatar name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-charcoal-900">{s.fullName}</div>
                       <div className="text-[11px] text-slate-500">{absent ? t('hif.absentToday') : s.admissionNo}</div>
                     </div>
+                    <div className="text-right">
+                      <div className="tabular font-heading text-lg font-bold text-charcoal-900">{scoreList[i] ?? '—'}<span className="text-xs font-semibold text-slate-400"> / {totalMax}</span></div>
+                      <div className="text-xs font-bold text-burgundy-800">{rankList[i] ? `#${rankList[i]}` : ''}</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                    {parts.map((p) => (
+                      <label key={p.key} className="min-w-0">
+                        <span className="mb-1 block truncate text-[11px] font-semibold text-slate-500" title={lang === 'so' ? p.so : p.en}>{lang === 'so' ? p.so : p.en} <span className="text-slate-400">/{p.max}</span></span>
+                        <input
+                          className="input w-full px-2 py-2 text-center text-sm font-semibold"
+                          inputMode="decimal"
+                          placeholder="0"
+                          value={r.parts[p.key] ?? ''}
+                          disabled={!editable}
+                          onChange={(ev) => {
+                            const v = ev.target.value.replace(/[^\d.]/g, '').slice(0, 4)
+                            patch(s.studentId, { parts: { ...r.parts, [p.key]: v !== '' && Number(v) > p.max ? String(p.max) : v } })
+                          }}
+                        />
+                      </label>
+                    ))}
                   </div>
                   <input
-                    className="input py-2 text-sm sm:w-56"
+                    className="input py-2 text-sm"
                     placeholder={s.currentJuz ? `${t('hif.examScope')} · ${juzLabel(s.currentJuz)}` : t('hif.examScope')}
                     value={r.scope}
                     disabled={!editable}
                     maxLength={200}
-                    onChange={(e) => patch(s.studentId, { scope: e.target.value })}
+                    onChange={(ev) => patch(s.studentId, { scope: ev.target.value })}
                   />
-                  <div className="flex items-center gap-2">
-                    <input
-                      className="input w-20 py-2 text-center text-sm font-semibold"
-                      inputMode="numeric"
-                      placeholder="0–100"
-                      aria-label={t('hif.score')}
-                      value={r.score}
-                      disabled={!editable}
-                      onChange={(e) => patch(s.studentId, { score: e.target.value.replace(/\D/g, '').slice(0, 3) })}
-                    />
-                    <span className="w-10 text-center text-xs font-bold text-burgundy-800">{rankList[i] ? `#${rankList[i]}` : ''}</span>
-                  </div>
                 </li>
               )
             })}

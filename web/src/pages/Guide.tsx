@@ -1,4 +1,4 @@
-import { BookOpen, BookOpenCheck, CalendarClock, ClipboardCheck, GraduationCap, HelpCircle, LayoutDashboard, Lightbulb, Settings, Trophy, UserPlus, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookOpenCheck, CalendarClock, ClipboardCheck, GraduationCap, HelpCircle, LayoutDashboard, Layers, Lightbulb, Mic, Settings, Trophy, UserPlus, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, PageHeader, Segmented } from '../components/ui'
@@ -57,6 +57,8 @@ const SECTIONS: Section[] = [
     steps: [
       ['Dooro fasalka iyo taariikhda (si caadi ah waa maanta).', 'Choose the class and date (today by default).'],
       ['Ardayga kasta oo fasalka Qur\'aanka ku jira wuu xifdiyaa. Cashar cusub: dooro suurada iyo aayadda uu ka bilaabay, kadibna meesha uu ku dhammeeyay, geli tirada sadarka. Bilawga waa horey loogu buuxiyey.', 'Every child in a Qur\'an class memorises. New lesson: pick the surah and ayah where it starts and ends, then enter the number of lines. The start is pre-filled.'],
+      ['Haddii ardayga qoox ama mustawaa loo dejiyay, waxaad arkaysaa qoondada maanta (tusaale 15 sadar) iyo badhamada "Ka baxay" / "Ma baxin" ee cashar iyo muraajaco. Hal taabasho ayaa ku filan. "Dhammaan ka baxay" ayaa dhammaan ardayda maalintaas la rabay oo ku jira qooxda calaamadeeya; kadibna ka saar kuwa aan ka bixin. Qooxda ka dooro chips-ka sare.', 'If a child has a group or level, you see today\'s quota (e.g. 15 lines) and "Done" / "Not done" buttons for the lesson and the revision. One tap is enough. "Mark all done" ticks every child scheduled today in the group; then change the ones who did not. Pick the group with the chips at the top.'],
+      ['Aayad gaar ah haddii aad rabto inaad qorto, taabo "Faahfaahin (aayad)". Ardayda aan qoondo lahayn waxay si caadi ah u qoraan suurad iyo aayad.', 'To record exact ayahs, press "Details (ayah)". Children without a quota are recorded with surah and ayah as usual.'],
       ['Dooro qiimeynta: Aad u wanaagsan, Wanaagsan, Daciif, ama Ma sameyn (haddii uusan casharka sameyn).', 'Pick the result: Excellent, Good, Weak, or Not done (if he/she did not do the lesson).'],
       ['Murajaco: taabo "+ Murajaco" oo qor waxa dib loo eegay.', 'Revision: press "+ Revision" and record what was reviewed.'],
       ['Ugu dambeyn taabo "Kaydi xifdinta" hoosta. Hal mar ayaa fasalka oo dhan la keydiyaa.', 'Finally press "Save hifdh" at the bottom. The whole class is saved at once.'],
@@ -97,10 +99,74 @@ const SECTIONS: Section[] = [
     tip: ['Ardayga maqan lama xisaabiyo maalmahaas, markaa xaadirintu waa muhiim si horumarku u noqdo mid cadaalad ah.', 'Days a child was absent are not counted against them, so accurate attendance keeps progress fair.'],
   },
   {
+    id: 'weekly',
+    role: 'teacher',
+    icon: Trophy,
+    title: ['5b. Natiijada usbuuca iyo kaarka', '5b. Weekly results and the card'],
+    intro: ['Nidaamku wuxuu u xisaabiyaa arday kasta dhibco maalin kasta (cashar 10, dareesi/muraajaco 5, subac subax 5, subac galab 5 = 25) iyo imtixaanka Arbacada (100). Waxba dheeraad ah looma qorayo: waxaa laga qaadaa waxaad horey u qortay.', 'The system gives every child marks each day (lesson 10, revision 5, morning subac 5, afternoon subac 5 = 25) plus the Wednesday exam (100). Nothing extra to type: it uses what you already recorded.'],
+    to: '/hifdh?tab=week',
+    steps: [
+      ['Xifdinta → tab-ka "Usbuuca" wuxuu muujiyaa fasalka (ama qooxda) oo loo kala saaray kaalinta usbuuca: maalin walba, wadarta maalmaha, Arbaco iyo wadarta guud. Usbuuca wuxuu bilaabmaa Sabti.', 'Hifdh → "Week" tab ranks the class (or a group) for the week: each day, days total, Wednesday and the grand total. The week starts on Saturday.'],
+      ['Aad u wanaagsan = dhibcaha oo dhan, Wanaagsan = 80%, Daciif = 50%, Ma sameyn = 0. Badhanka "Ka baxay" (✓) wuxuu siiyaa dhibcaha oo dhan.', 'Excellent = full marks, Good = 80%, Weak = 50%, Not done = 0. The "Done" (✓) button gives full marks.'],
+      ['Subac: marka aad subac cusub bilaabayso dooro "Subax" ama "Galab". Gef kasta hal dhibic ayaa laga jarayaa 5-ta dhibcood.', 'Subac: when starting one choose "Morning" or "Afternoon". Each mistake takes one point off the 5.'],
+      ['Imtixaanka Arbacada: tab-ka "Imtixaan & Tartan" wuxuu hadda leeyahay 6 qaybood (Tafsiir, Magacyada Alle, Ciyaaro cilmiyeed, Tartan Qur\'aan 50, Zaadul Muslim, Xusni Muslim). Geli dhibcaha qayb kasta; wadarta iyo kaalinta si toos ah ayay u soo baxaan.', 'Wednesday exam: the "Exam & Competition" tab now has 6 parts (Tafsir, Names of Allah, Educational games, Qur\'an competition 50, Zaadul Muslim, Xusni Muslim). Enter each part; the total and rank appear automatically.'],
+      ['Magaca ardayga taabo si aad u aragto **Kaarka usbuuca** (qaabka warqadda) oo aad daabici karto si aad waalidka ugu dirto.', 'Press a child\'s name to open the **weekly card** (laid out like the paper form) and print it for parents.'],
+    ],
+    tip: ['Maamuluhu wuxuu beddeli karaa dhibcaha maalinta iyo qaybaha imtixaanka: Xifdinta → Jadwalka Xifdinta → "Dhibcaha iyo imtixaanka Arbacada". Wadarta qaybaha waa inaysan dhaafin 100.', 'The admin can change the daily marks and exam parts: Hifdh → Hifdh Schedule → "Marks and the Wednesday exam". The parts cannot add up to more than 100.'],
+  },
+  {
+    id: 'groups',
+    role: 'teacher',
+    icon: UsersRound,
+    title: ['6. Qooxyada', '6. Groups'],
+    intro: ['Fasalka waxaad u qaybin kartaa qoox-qoox, qoox walbana wuxuu leeyahay mustawaa iyo jadwal. Macallinka fasalka ayaa masuul ka ah qoox kasta oo fasalkiisa ku jira.', 'You can split a class into groups, each with its own level and timetable. The class teacher is responsible for every group in the class.'],
+    to: '/hifdh?tab=groups',
+    steps: [
+      ['Xifdinta → tab-ka "Qooxyada" → "Qoox cusub". Qor magaca (tusaale "Qoox 1") oo dooro mustawaha maamuluhu horey u sameeyay.', 'Hifdh → "Groups" tab → "New group". Type a name (e.g. "Group 1") and pick a level the admin has already set up.'],
+      ['Haddii qooxdu leedahay qoondo ama maalmo kala duwan oo mustawaha ka duwan, geli "Qoondo gaar ah" ama dooro maalmaha.', 'If the group needs a different quota or days from its level, fill "Own quota" or pick the days.'],
+      ['Taabo "Dooro ardayda" oo calaamadee ardayda qooxdan ku jira. Arday waxa uu ku jiri karaa hal qoox oo keliya.', 'Press "Choose students" and tick the children in the group. A child can be in one group only.'],
+      ['Ardayga hore wax u xifday: fur bogga ardayga → "Qorshaha ardayga" → geli sadarka hore loo xifday, ama taabo "Ku bilow bilowga mustawaha".', 'A child who has already memorised: open their page → "Student plan" → enter the lines done, or press "Start at the start of the level".'],
+      ['Arday gaar ah oo jadwal gooni ah leh: qorshihiisa ka dooro mustawaha gaarka ah, qoondo ama maalmo. Waxay xukumaan qooxda.', 'A child with an individual timetable: in their plan set a personal level, quota or days. They override the group.'],
+      ['Marka qooxdu mustawaha dhammayso, ku beddel mustawaha cusub "Wax ka beddel qooxda". Taariikhda mustawayaasha waa la kaydiyaa.', 'When the group finishes a level, change it to the next one with "Edit group". The level history is kept.'],
+    ],
+    tip: ['Marka mustawaha ama qoondada la beddelo, "halka ay joogi lahaayeen" waxaa laga xisaabiyaa maalintaas; xogtii hore ma beddelmayso.', 'When a level or quota changes, "where they should be" is counted from that day; earlier records are untouched.'],
+  },
+  {
+    id: 'subac',
+    role: 'teacher',
+    icon: Mic,
+    title: ['7. Subac', '7. Subac'],
+    intro: ['Subac waa marka juz la geliyo oo ardayda isku xigaan, mid walba aayad qaato. Gef kasta waxaa laga jaraa hal dhibic.', 'Subac is when a juz is recited and the children take turns, one ayah each. Every mistake costs a point.'],
+    to: '/hifdh?tab=subac',
+    steps: [
+      ['Xifdinta → tab-ka "Subac" → "Subac cusub". Dooro taariikhda iyo juz-ka (ama juz ilaa juz).', 'Hifdh → "Subac" tab → "New subac". Choose the date and the juz (or a range of juz).'],
+      ['Dooro ardayda subaca gelaya: fasalka oo dhan, ama kaliya qooxda aad doorato (chips-ka sare).', 'Choose who is in it: the whole class, or just one group (the chips at the top).'],
+      ['Taabo "Bilow subaca". Marka ardayga uu gafo taabo "Gef" ee magaciisa; haddii aad si khalad ah u taabatay taabo "−".', 'Press "Start subac". Each time a child makes a mistake press "Mistake" next to their name; press "−" if you tapped by mistake.'],
+      ['Ugu dambeyn taabo "Kaydi subaca". Waxaad arkaysaa ardayda ugu fiican (gef la\'aan) iyo kuwa ugu gafgafsan.', 'Finally press "Save subac". You see the best children (fewest mistakes) and the weakest.'],
+    ],
+    tip: ['Subacyadii hore ee ardayga waxay ka muuqdaan bogga ardayga. Waad wax ka beddeli kartaa ama tirtiri kartaa.', 'A child\'s past subacs appear on their page. You can edit or delete a subac.'],
+  },
+  {
+    id: 'edu-report',
+    role: 'teacher',
+    icon: GraduationCap,
+    title: ['8. Warbixinta waxbarasho', '8. Education report'],
+    intro: ['Warbixinno → tab-ka "Waxbarasho" waxay ku tusinaysaa halka fasal kasta, qoox kasta iyo arday kasta marayo, iyo inta laga rabay.', 'Reports → "Education" tab shows where each class, group and child is, and where they should be.'],
+    to: '/reports',
+    steps: [
+      ['Dooro muddada (laga bilaabo – ilaa) iyo fasalka. Kadibna dooro qoox gaar ah ama arday gaar ah haddii aad rabto.', 'Pick the period (from – to) and the class. Then optionally a single group or a single student.'],
+      ['"Guudmar" wuxuu muujiyaa fasal iyo qoox kasta: mustawaha, boqolkiiba mustawaha iyo Qur\'aanka, sadarka muddada, inta socota iyo inta dib u dhacday, cashar iyo muraajaco la sameeyay, imtixaan iyo gefafka subaca.', '"Overview" shows each class and group: level, level and Qur\'an percentage, lines in the period, how many are on track or behind, lessons and revision done, exams and subac mistakes.'],
+      ['"Ardayda" wuxuu muujiyaa arday kasta oo faahfaahsan: sadarka dhabta ah vs laga rabay, xaaladda, maqnaansho iyo imtixaan.', '"Students" shows every child in detail: actual vs expected lines, status, absences and exams.'],
+      ['"Subac" wuxuu muujiyaa natiijooyinka subaca (gef iyo dhibco arday walba), ardayda ugu fiican iyo kuwa ugu gafgafsan.', '"Subac" shows subac results (mistakes and points per child), the best and the weakest.'],
+      ['Badhamada "Eeg PDF" iyo "Excel" waxay soo saaraan warbixinta oo dhan (guudmar, arday, subac).', '"View PDF" and "Excel" export the whole report (overview, students, subac).'],
+    ],
+    tip: ['Macallinku wuxuu arkaa fasalladiisa oo keliya. Fasallada bilaawga ah (Xanaano / Higgaad) ma jiraan warbixintan.', 'Teachers only see their own classes. Foundation classes (Xanaano / Higgaad) are not in this report.'],
+  },
+  {
     id: 'schedule',
     role: 'teacher',
     icon: CalendarClock,
-    title: ['6. Jadwalka fasalka', '6. Class timetable'],
+    title: ['9. Jadwalka fasalka', '9. Class timetable'],
     intro: ['Fasal kasta wuxuu leeyahay jadwalkiisa. Macallinka fasalka ayaa arki kara oo beddeli kara.', 'Each class has its own timetable. The class teacher can view and change it.'],
     to: '/schedule',
     steps: [
@@ -163,10 +229,25 @@ const SECTIONS: Section[] = [
     ],
   },
   {
+    id: 'a-levels',
+    role: 'admin',
+    icon: Layers,
+    title: ['E. Mustawayaasha xifdinta', 'E. Hifdh levels'],
+    intro: ['Mustawe waa qayb Qur\'aanka ah (tusaale juz 4 ilaa juz 6), qoondo maalinle ah iyo maalmo. Nidaamku wuxuu xisaabiyaa inta ay qaadanayso.', 'A level is a stretch of the Qur\'an (e.g. juz 4 to juz 6), a daily quota and the days. The system works out how long it takes.'],
+    to: '/hifdh?tab=pace',
+    steps: [
+      ['Xifdinta → "Jadwalka Xifdinta" → "Mustawaa cusub".', 'Hifdh → "Hifdh Schedule" → "New level".'],
+      ['Dooro juz-ka ugu horreeya iyo kan ugu dambeeya ee mustawahaas (1–30, juz-yada Qur\'aanka dhabta ah). Camma = juz 30.', 'Choose the first and last juz of the level (1–30, the real Qur\'an juz numbers). Amma = juz 30.'],
+      ['Geli qoondada maalinta (sadar) iyo maalmaha xifdinta usbuuc kasta. Tusaale: 3 juz = 900 sadar, 15 sadar maalintii, 4 maalmood usbuucii = 60 maalin = 15 usbuuc ≈ 3.8 bilood.', 'Enter the daily quota (lines) and the days per week. Example: 3 juz = 900 lines, 15 lines a day, 4 days a week = 60 days = 15 weeks ≈ 3.8 months.'],
+      ['Macalinku wuxuu mustawahaan ku dhejiyaa qoox ama arday. Mustawe tirtiray ma tirtirayo xogta xifdinta.', 'Teachers then attach the level to a group or a child. Deleting a level does not delete memorisation records.'],
+    ],
+    tip: ['1 bog = 15 sadar, 1 juz = 300 sadar (20 bog), sida jadwalka akadeemiyada. Bogagga Mushaf Madiina ayaa lagu muujiyaa kaarka mustawaha.', '1 page = 15 lines, 1 juz = 300 lines (20 pages), as in the academy schedule. The Madina mushaf pages are shown on each level card.'],
+  },
+  {
     id: 'a-money',
     role: 'admin',
     icon: Wallet,
-    title: ['E. Lacagaha iyo warbixinnada', 'E. Fees and reports'],
+    title: ['F. Lacagaha iyo warbixinnada', 'F. Fees and reports'],
     intro: ['Lacagaha: qaado, biilal iyo qarashaad. Warbixinno: xaadirin, lacag iyo ardayda.', 'Fees: payments, invoices and expenses. Reports: attendance, finance and students.'],
     to: '/fees',
     steps: [

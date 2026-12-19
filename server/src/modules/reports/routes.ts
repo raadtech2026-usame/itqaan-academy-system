@@ -2,7 +2,8 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { many, one, pool } from '../../db.js'
 import { profitSummary } from '../expenses/service.js'
-import { addDays, todayISO } from '../../lib/dates.js'
+import { addDays, todayISO, weekday } from '../../lib/dates.js'
+import { loadProgress } from '../hifdh/service.js'
 import { badRequest, forbidden } from '../../lib/errors.js'
 import { isoDate } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
@@ -351,4 +352,160 @@ reportsRouter.get('/health', requirePermission('students.read'), async (req, res
     [classId ?? null, scope],
   )
   res.json({ rows })
+})
+
+// ───────────── Education (Qur'an hifdh) report ─────────────
+
+/**
+ * One call feeds the whole "Education" report: per-student progress and period activity, plus the subac results.
+ * Filters: date range, class, group ('none' = no group) and a single student. Teachers see their own classes only.
+ */
+reportsRouter.get('/hifdh', requirePermission('hifdh.read'), async (req, res) => {
+  const f = z
+    .object({
+      from: isoDate.default(addDays(todayISO(), -30)),
+      to: isoDate.default(todayISO()),
+      classId: z.coerce.number().int().positive().optional(),
+      groupId: z.string().regex(/^(none|\d+)$/).optional(),
+      studentId: z.coerce.number().int().positive().optional(),
+    })
+    .parse(req.query)
+  if (f.from > f.to) throw badRequest('"From" must be before "To"')
+  const scope = await classScope(req.user!)
+  const cfg = await getSetting('hifdh')
+  const today = todayISO()
+
+  const base = await many(
+    `SELECT s.id, s.full_name, s.admission_no, s.class_id, c.name AS class_name, p.group_id, g.name AS group_name
+       FROM students s
+       JOIN classes c ON c.id = s.class_id AND c.hifdh_enabled
+       LEFT JOIN student_hifdh_plans p ON p.student_id = s.id
+       LEFT JOIN hifdh_groups g ON g.id = p.group_id
+      WHERE s.status = 'active'
+        AND ($1::int IS NULL OR s.class_id = $1)
+        AND ($2::int[] IS NULL OR s.class_id = ANY($2::int[]))
+        AND ($3::int IS NULL OR s.id = $3)
+        AND ($4::text IS NULL OR ($4 = 'none' AND p.group_id IS NULL) OR ($4 <> 'none' AND p.group_id = $4::int))
+      ORDER BY c.sort_order, g.name NULLS LAST, s.full_name`,
+    [f.classId ?? null, scope, f.studentId ?? null, f.groupId ?? null],
+  )
+  const ids = base.map((b) => b.id as number)
+  const progress = await loadProgress(ids, cfg, today)
+
+  const [acts, exams, subacAgg, absences] = ids.length
+    ? await Promise.all([
+        many(
+          `SELECT student_id,
+                  COALESCE(sum(lines) FILTER (WHERE kind = 'sabaq' AND result <> 'not_done'), 0)::int AS lines,
+                  count(*) FILTER (WHERE kind = 'sabaq' AND result <> 'not_done')::int AS sabaq_done,
+                  count(*) FILTER (WHERE kind = 'sabaq' AND result = 'not_done')::int AS sabaq_missed,
+                  count(*) FILTER (WHERE kind = 'murajaca' AND result <> 'not_done')::int AS murajaca_done,
+                  count(*) FILTER (WHERE kind = 'murajaca' AND result = 'not_done')::int AS murajaca_missed
+             FROM hifdh_entries WHERE student_id = ANY($1::int[]) AND entry_date BETWEEN $2 AND $3 GROUP BY student_id`,
+          [ids, f.from, f.to],
+        ),
+        many(
+          `SELECT student_id, count(*)::int AS n, round(avg(score), 1)::float AS avg, max(score)::int AS best
+             FROM hifdh_exams WHERE student_id = ANY($1::int[]) AND exam_date BETWEEN $2 AND $3 GROUP BY student_id`,
+          [ids, f.from, f.to],
+        ),
+        many(
+          `SELECT r.student_id, count(*)::int AS n, sum(r.mistakes)::int AS mistakes, round(avg(r.mistakes), 1)::float AS avg
+             FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
+            WHERE r.student_id = ANY($1::int[]) AND se.session_date BETWEEN $2 AND $3 GROUP BY r.student_id`,
+          [ids, f.from, f.to],
+        ),
+        many(
+          `SELECT student_id, count(*)::int AS n FROM attendance_records
+            WHERE student_id = ANY($1::int[]) AND attendance_date BETWEEN $2 AND $3 AND status IN ('absent','excused') GROUP BY student_id`,
+          [ids, f.from, f.to],
+        ),
+      ])
+    : [[], [], [], []]
+  const by = <T extends { student_id: number }>(rows: T[]) => new Map(rows.map((r) => [r.student_id, r]))
+  const actBy = by(acts as any[])
+  const examBy = by(exams as any[])
+  const subBy = by(subacAgg as any[])
+  const absBy = by(absences as any[])
+
+  const students = base.map((b) => {
+    const p = progress.get(b.id)!
+    const a: any = actBy.get(b.id)
+    const e: any = examBy.get(b.id)
+    const sb: any = subBy.get(b.id)
+    // Memorisation days that fell in the range (their own timetable), from the day their plan counts.
+    let scheduled = 0
+    if (p.hasPlan) {
+      const start = p.baseDate && p.baseDate > f.from ? p.baseDate : f.from
+      for (let d = start; d <= f.to && scheduled < 400; d = addDays(d, 1)) if (p.days.includes(weekday(d))) scheduled++
+    }
+    return {
+      id: b.id,
+      fullName: b.full_name,
+      admissionNo: b.admission_no,
+      classId: b.class_id,
+      className: b.class_name,
+      groupId: b.group_id,
+      groupName: b.group_name,
+      hasPlan: p.hasPlan,
+      status: p.status,
+      juz: p.position.quranJuz,
+      overallPercent: p.position.percent,
+      lines: p.lines,
+      expected: p.expected,
+      gapLines: p.gapLines,
+      level: p.level ? { name: p.level.name, percent: p.level.percent, juzFrom: p.level.juzFrom, juzTo: p.level.juzTo } : null,
+      quota: p.quota,
+      periodLines: a?.lines ?? 0,
+      scheduledDays: scheduled,
+      sabaqDone: a?.sabaq_done ?? 0,
+      sabaqMissed: a?.sabaq_missed ?? 0,
+      murajacaDone: a?.murajaca_done ?? 0,
+      murajacaMissed: a?.murajaca_missed ?? 0,
+      absentDays: (absBy.get(b.id) as any)?.n ?? 0,
+      examCount: e?.n ?? 0,
+      examAvg: e?.avg ?? null,
+      examBest: e?.best ?? null,
+      subacCount: sb?.n ?? 0,
+      subacMistakes: sb?.mistakes ?? 0,
+      subacAvg: sb?.avg ?? null,
+    }
+  })
+
+  const subacRows = ids.length
+    ? await many(
+        `SELECT se.id AS session_id, se.session_date, se.juz_from, se.juz_to, se.base_points, c.name AS class_name, g.name AS group_name,
+                s.id AS student_id, s.full_name, r.mistakes,
+                1 + (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id AND r2.mistakes < r.mistakes)::int AS rank,
+                (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id)::int AS participants
+           FROM hifdh_subac_results r
+           JOIN hifdh_subac_sessions se ON se.id = r.session_id
+           JOIN students s ON s.id = r.student_id
+           JOIN classes c ON c.id = se.class_id
+           LEFT JOIN hifdh_groups g ON g.id = se.group_id
+          WHERE r.student_id = ANY($1::int[]) AND se.session_date BETWEEN $2 AND $3
+          ORDER BY se.session_date DESC, se.id DESC, r.mistakes, s.full_name`,
+        [ids, f.from, f.to],
+      )
+    : []
+
+  res.json({
+    from: f.from,
+    to: f.to,
+    students,
+    subac: subacRows.map((r: any) => ({
+      sessionId: r.session_id,
+      date: r.session_date,
+      juzFrom: r.juz_from,
+      juzTo: r.juz_to,
+      className: r.class_name,
+      groupName: r.group_name,
+      studentId: r.student_id,
+      fullName: r.full_name,
+      mistakes: r.mistakes,
+      points: Math.max(0, r.base_points - r.mistakes),
+      rank: r.rank,
+      participants: r.participants,
+    })),
+  })
 })

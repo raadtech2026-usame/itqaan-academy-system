@@ -12,6 +12,8 @@ export interface Draft {
   lines: string
   result: Result | null
   note: string
+  /** Quick tick: done as assigned, no surah/ayah range. */
+  quick?: boolean
 }
 
 export const emptyDraft = (from?: { surah: number; ayah: number } | null): Draft => ({

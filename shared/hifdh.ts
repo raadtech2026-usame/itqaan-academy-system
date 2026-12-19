@@ -177,3 +177,112 @@ export function assess(actual: number, expMin: number, expMax: number, countedDa
 export function linesToPages(lines: number): { pages: number; lines: number } {
   return { pages: Math.floor(lines / LINES_PER_PAGE), lines: lines % LINES_PER_PAGE }
 }
+
+// ───────────────────────── Levels (mustawayaal) ─────────────────────────
+
+/** Default memorisation weekdays (Sat, Sun, Mon, Tue). */
+export const DEFAULT_LEVEL_DAYS = DEFAULT_NEW_DAYS
+/** The academy counts 4 weeks a month (16 working days at 4 days a week). */
+export const WEEKS_PER_MONTH = 4
+
+/** Position (1..30) in the child's own sequence of a Qur'an juz. */
+export function seqOfQuranJuz(quranJuz: number, order: JuzOrder): number {
+  if (order === 'amma_first') return quranJuz === 30 ? 1 : quranJuz + 1
+  return TOTAL_JUZ + 1 - quranJuz
+}
+
+export interface LevelProgress {
+  juzCount: number
+  totalLines: number
+  doneLines: number
+  percent: number
+  state: 'not_started' | 'in_progress' | 'done'
+}
+
+/** How much of a level (Qur'an juz from…to) a child who has memorised `lines` has done. */
+export function levelProgress(lines: number, juzFrom: number, juzTo: number, order: JuzOrder): LevelProgress {
+  const lo = Math.min(juzFrom, juzTo)
+  const hi = Math.max(juzFrom, juzTo)
+  let done = 0
+  let count = 0
+  for (let j = lo; j <= hi; j++) {
+    const idx = seqOfQuranJuz(j, order) - 1
+    done += Math.max(0, Math.min(LINES_PER_JUZ, lines - idx * LINES_PER_JUZ))
+    count++
+  }
+  const total = count * LINES_PER_JUZ
+  return {
+    juzCount: count,
+    totalLines: total,
+    doneLines: done,
+    percent: Math.round((done / total) * 1000) / 10,
+    state: done <= 0 ? 'not_started' : done >= total ? 'done' : 'in_progress',
+  }
+}
+
+export interface LevelDuration {
+  /** Memorisation days needed at the quota. */
+  days: number
+  weeks: number
+  months: number
+}
+
+/** How long `lines` take at `quota` lines per memorisation day, `daysPerWeek` days a week. */
+export function levelDuration(lines: number, quota: number, daysPerWeek: number): LevelDuration {
+  const days = Math.ceil(Math.max(0, lines) / Math.max(1, quota))
+  const perWeek = Math.max(1, daysPerWeek)
+  return {
+    days,
+    weeks: Math.round((days / perWeek) * 10) / 10,
+    months: Math.round((days / (perWeek * WEEKS_PER_MONTH)) * 10) / 10,
+  }
+}
+
+// ───────────── Marks (dhibco) ─────────────
+
+/** Share of a lesson's marks earned for each result. */
+export const GRADE_FACTOR: Record<HifdhResult, number> = { excellent: 1, good: 0.8, weak: 0.5, not_done: 0 }
+
+export interface DailyMarks {
+  /** New lesson (cashar). */
+  sabaq: number
+  /** Revision (muraajaco / dareesi). */
+  murajaca: number
+  subacAm: number
+  subacPm: number
+}
+export const DEFAULT_MARKS: DailyMarks = { sabaq: 10, murajaca: 5, subacAm: 5, subacPm: 5 }
+
+export interface ExamPart {
+  key: string
+  so: string
+  en: string
+  max: number
+}
+/** The Wednesday competition sheet: six parts that add up to 100. */
+export const DEFAULT_EXAM_PARTS: ExamPart[] = [
+  { key: 'tafsiir', so: 'Tafsiir', en: 'Tafsir', max: 10 },
+  { key: 'asma', so: 'Magacyada Alle', en: 'Names of Allah', max: 10 },
+  { key: 'games', so: 'Ciyaaro cilmiyeed', en: 'Educational games', max: 10 },
+  { key: 'quran', so: "Tartan Qur'aan", en: "Qur'an competition", max: 50 },
+  { key: 'zaad', so: 'Zaadul Muslim', en: 'Zaadul Muslim', max: 10 },
+  { key: 'xusn', so: 'Xusni Muslim', en: 'Xusni Muslim', max: 10 },
+]
+
+const round1 = (n: number) => Math.round(n * 10) / 10
+
+/** Marks for a lesson or revision entry (no entry = 0). */
+export const entryMark = (max: number, result: HifdhResult | null | undefined): number => (result ? round1(max * GRADE_FACTOR[result]) : 0)
+
+/** Marks for a subac: the slot's marks scaled by how many of the session's points were kept. */
+export const subacMark = (max: number, basePoints: number, mistakes: number): number =>
+  round1((max * Math.max(0, basePoints - mistakes)) / Math.max(1, basePoints))
+
+/** The Saturday on or before an ISO date (the academy week runs Saturday → Friday). */
+export function weekStartOf(isoDate: string): string {
+  const d = new Date(`${isoDate}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 1) % 7))
+  return d.toISOString().slice(0, 10)
+}
+/** Days after the week's Saturday for a JS weekday (Sat = 0 … Fri = 6). */
+export const weekOffset = (weekday: number): number => (weekday + 1) % 7

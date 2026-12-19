@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { many, one, pool, type Queryable } from '../../db.js'
-import { DEFAULT_EXAM_DAY, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz } from '../../../../shared/hifdh.js'
+import { DEFAULT_EXAM_DAY, DEFAULT_EXAM_PARTS, DEFAULT_MARKS, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz } from '../../../../shared/hifdh.js'
 import { money } from '../../lib/validate.js'
 
 /** Each settings key has a schema + defaults. Adding a module? Add its key here. */
@@ -53,6 +53,28 @@ export const settingsSchemas = {
     examDay: z.number().int().min(0).max(6),
     juzOrder: z.enum(JUZ_ORDERS),
   }),
+  /** Marks per day and the parts of the weekly competition (see the weekly card). */
+  hifdhScoring: z.object({
+    marks: z.object({
+      sabaq: z.coerce.number().int().min(0).max(100),
+      murajaca: z.coerce.number().int().min(0).max(100),
+      subacAm: z.coerce.number().int().min(0).max(100),
+      subacPm: z.coerce.number().int().min(0).max(100),
+    }),
+    examParts: z
+      .array(
+        z.object({
+          key: z.string().trim().regex(/^[a-z0-9_]{1,30}$/),
+          so: z.string().trim().min(1).max(60),
+          en: z.string().trim().min(1).max(60),
+          max: z.coerce.number().int().min(1).max(100),
+        }),
+      )
+      .min(1)
+      .max(10)
+      .refine((p) => new Set(p.map((x) => x.key)).size === p.length, { message: 'Part keys must be unique' })
+      .refine((p) => p.reduce((a, x) => a + x.max, 0) <= 100, { message: 'The exam parts cannot add up to more than 100' }),
+  }),
 } as const
 
 export type SettingsKey = keyof typeof settingsSchemas
@@ -89,6 +111,7 @@ export const settingsDefaults: Settings = {
     examDay: DEFAULT_EXAM_DAY,
     juzOrder: 'desc',
   },
+  hifdhScoring: { marks: DEFAULT_MARKS, examParts: DEFAULT_EXAM_PARTS },
 }
 
 export const isSettingsKey = (k: string): k is SettingsKey => k in settingsSchemas

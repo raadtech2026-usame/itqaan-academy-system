@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Avatar, Card, EmptyState, ErrorState, Spinner, TableWrap, td, th } from '../ui'
-import { JuzBar, StatusBadge, useJuzLabel, type Progress } from '../../lib/hifdh'
+import { JuzBar, LevelBar, StatusBadge, useJuzLabel, type Progress } from '../../lib/hifdh'
 import { shortDate } from '../../lib/format'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -15,10 +15,10 @@ interface BoardRow {
 }
 
 /** Class overview: where every child is, and where they should be. */
-export function Board({ classId }: { classId: string }) {
+export function Board({ classId, groupId }: { classId: string; groupId?: string }) {
   const { t, lang } = useT()
   const juzLabel = useJuzLabel()
-  const { data, error, loading, reload } = useApi<{ students: BoardRow[] }>('/hifdh/board', { classId })
+  const { data, error, loading, reload } = useApi<{ students: BoardRow[] }>('/hifdh/board', { classId, groupId: groupId || undefined })
 
   if (error) return <ErrorState message={error.message} onRetry={reload} />
   if (loading && !data) return <Spinner />
@@ -37,6 +37,7 @@ export function Board({ classId }: { classId: string }) {
               <tr>
                 <th className={th}>{t('hif.board.student')}</th>
                 <th className={th}>{t('hif.board.juz')}</th>
+                <th className={`${th} min-w-[150px]`}>{t('hg.levelProgress')}</th>
                 <th className={`${th} min-w-[150px]`}>{t('hif.progress')}</th>
                 <th className={th}>{t('hif.actual')}</th>
                 <th className={th}>{t('hif.board.expected')}</th>
@@ -61,6 +62,14 @@ export function Board({ classId }: { classId: string }) {
                       </Link>
                     </td>
                     <td className={td}>{isHifdh ? juzLabel(p.position.quranJuz) : '—'}</td>
+                    <td className={td}>
+                      {p.level ? (
+                        <div title={p.level.name}>
+                          <div className="mb-1 flex justify-between text-[11px] text-slate-500"><span className="truncate">{p.level.name}</span><span className="tabular font-semibold">{p.level.percent}%</span></div>
+                          <LevelBar percent={p.level.percent} state={p.level.state} />
+                        </div>
+                      ) : '—'}
+                    </td>
                     <td className={td}>{isHifdh ? <JuzBar progress={p} /> : null}</td>
                     <td className={`${td} tabular`}>{isHifdh ? `${p.lines} (${p.position.percent}%)` : '—'}</td>
                     <td className={`${td} tabular`}>{isHifdh && p.expected ? `${p.expected.min}–${p.expected.max}` : '—'}</td>

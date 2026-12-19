@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import {
   assess,
+  DEFAULT_EXAM_PARTS,
+  entryMark,
+  subacMark,
+  weekOffset,
+  weekStartOf,
   DEFAULT_PACE,
   daysPerJuz,
   daysToFinish,
   expectedSeries,
+  levelDuration,
+  levelProgress,
   paceCoversAllJuz,
   paceForJuz,
   positionOf,
   quranJuzOf,
+  seqOfQuranJuz,
   TOTAL_LINES,
 } from '../../shared/hifdh.js'
+import { JUZ_START_PAGE, juzLines, juzSpan, lineInfo, lineOf, MUSHAF_LINES, MUSHAF_PAGES } from '../../shared/mushaf.js'
 import { SURAHS, TOTAL_AYAHS, validAyah } from '../../shared/quran.js'
 import { scheduleProblem } from '../../shared/schedule.js'
 
@@ -100,5 +109,78 @@ describe('timetable', () => {
   it('detects overlaps and bad ranges', () => {
     expect(scheduleProblem([{ startTime: '08:00', endTime: '09:00' }, { startTime: '08:30', endTime: '09:30' }])?.reason).toBe('overlap')
     expect(scheduleProblem([{ startTime: '09:00', endTime: '09:00' }])?.reason).toBe('range')
+  })
+})
+
+describe('levels', () => {
+  it('measures a level (real juz numbers) in the child\'s own sequence', () => {
+    // juz 4–6 in 'desc' order: juz 6 is the 25th juz memorised → lines 7200–8100
+    expect(levelProgress(7200, 4, 6, 'desc')).toMatchObject({ totalLines: 900, doneLines: 0, state: 'not_started' })
+    expect(levelProgress(7500, 4, 6, 'desc')).toMatchObject({ doneLines: 300, percent: 33.3, state: 'in_progress' })
+    expect(levelProgress(8100, 4, 6, 'desc')).toMatchObject({ doneLines: 900, percent: 100, state: 'done' })
+    // Camma (juz 30) is the first thing memorised, whatever the order
+    expect(levelProgress(150, 30, 30, 'desc').percent).toBe(50)
+    expect(levelProgress(150, 30, 30, 'amma_first').percent).toBe(50)
+  })
+  it('works out how long a level takes from the quota', () => {
+    // 3 juz = 900 lines at 15 lines/day, 4 days a week
+    expect(levelDuration(900, 15, 4)).toEqual({ days: 60, weeks: 15, months: 3.8 })
+    expect(levelDuration(0, 15, 4).days).toBe(0)
+  })
+  it('maps Qur\'an juz numbers to the child\'s sequence', () => {
+    expect(seqOfQuranJuz(30, 'desc')).toBe(1)
+    expect(seqOfQuranJuz(1, 'desc')).toBe(30)
+    expect(seqOfQuranJuz(1, 'amma_first')).toBe(2)
+    for (const order of ['desc', 'amma_first'] as const) for (let j = 1; j <= 30; j++) expect(quranJuzOf(seqOfQuranJuz(j, order), order)).toBe(j)
+  })
+})
+
+describe('mushaf madiina layout', () => {
+  it('has 604 pages and 30 ascending juz starts', () => {
+    expect(MUSHAF_PAGES).toBe(604)
+    expect(JUZ_START_PAGE).toHaveLength(30)
+    expect(JUZ_START_PAGE[0]).toBe(1)
+    expect(JUZ_START_PAGE[29]).toBe(582)
+    for (let i = 1; i < 30; i++) expect(JUZ_START_PAGE[i]).toBeGreaterThan(JUZ_START_PAGE[i - 1])
+  })
+  it('covers every line exactly once', () => {
+    let sum = 0
+    for (let j = 1; j <= 30; j++) {
+      const [a, b] = juzLines(j)
+      sum += b - a
+    }
+    expect(sum).toBe(MUSHAF_LINES)
+    expect(juzLines(30)[1]).toBe(9060)
+  })
+  it('finds the page, line and juz of a line', () => {
+    expect(lineInfo(0)).toMatchObject({ page: 1, lineOnPage: 1, juz: 1, surah: 1, ayah: 1 })
+    expect(lineInfo((582 - 1) * 15)).toMatchObject({ page: 582, juz: 30, surah: 78, ayah: 1 })
+    expect(juzSpan(4, 6)).toEqual([lineOf(JUZ_START_PAGE[3]), lineOf(JUZ_START_PAGE[6])])
+  })
+})
+
+describe('marks and the weekly card', () => {
+  it('turns a result into marks', () => {
+    expect(entryMark(10, 'excellent')).toBe(10)
+    expect(entryMark(10, 'good')).toBe(8)
+    expect(entryMark(5, 'weak')).toBe(2.5)
+    expect(entryMark(10, 'not_done')).toBe(0)
+    expect(entryMark(10, null)).toBe(0)
+  })
+  it('takes a mark off for each subac mistake', () => {
+    expect(subacMark(5, 5, 0)).toBe(5)
+    expect(subacMark(5, 5, 2)).toBe(3)
+    expect(subacMark(5, 5, 9)).toBe(0)
+    expect(subacMark(5, 10, 2)).toBe(4) // an old 10-point session is scaled to 5 marks
+  })
+  it('the wednesday exam parts add up to 100', () => {
+    expect(DEFAULT_EXAM_PARTS.reduce((a, p) => a + p.max, 0)).toBe(100)
+  })
+  it('weeks run Saturday to Friday', () => {
+    expect(weekStartOf('2026-12-12')).toBe('2026-12-12') // Saturday
+    expect(weekStartOf('2026-12-16')).toBe('2026-12-12') // Wednesday
+    expect(weekStartOf('2026-12-18')).toBe('2026-12-12') // Friday
+    expect(weekStartOf('2026-12-19')).toBe('2026-12-19')
+    expect([6, 0, 1, 2, 3].map(weekOffset)).toEqual([0, 1, 2, 3, 4])
   })
 })

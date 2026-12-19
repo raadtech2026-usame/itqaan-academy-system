@@ -1,10 +1,16 @@
-import { BookOpenCheck, CheckCircle2, ClipboardList, Lock, Plus, Save, Trophy } from 'lucide-react'
+import { BookOpenCheck, Check, CheckCircle2, ClipboardList, Lock, Mic, Plus, Save, Trophy, Users, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, PageHeader, Spinner, Tabs } from '../components/ui'
 import { Board } from '../components/hifdh/Board'
 import { emptyDraft, EntryEditor, type Draft } from '../components/hifdh/EntryEditor'
 import { Exams } from '../components/hifdh/Exams'
+import { GroupChips } from '../components/hifdh/GroupChips'
+import { Groups } from '../components/hifdh/Groups'
+import { Levels } from '../components/hifdh/Levels'
+import { Scoring } from '../components/hifdh/Scoring'
+import { Subac } from '../components/hifdh/Subac'
+import { Weekly } from '../components/hifdh/Weekly'
 import { PaceTable } from '../components/hifdh/PaceTable'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -14,7 +20,7 @@ import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 
-type Tab = 'daily' | 'board' | 'exams' | 'pace'
+type Tab = 'daily' | 'groups' | 'board' | 'week' | 'exams' | 'subac' | 'pace'
 
 interface SheetStudent {
   studentId: number
@@ -23,6 +29,7 @@ interface SheetStudent {
   gender: string
   attendance: 'present' | 'absent' | 'late' | 'excused' | null
   progress: Progress
+  scheduled: boolean
   sabaq: EntryOut | null
   murajaca: EntryOut | null
 }
@@ -38,6 +45,8 @@ interface RowState {
   sabaq: Draft
   murajaca: Draft
   showMurajaca: boolean
+  /** Show the full surah/ayah editor instead of the quick ✓/✗ buttons. */
+  detail: boolean
   dirtySabaq: boolean
   dirtyMurajaca: boolean
   clearSabaq: boolean
@@ -52,12 +61,14 @@ const toDraft = (e: EntryOut): Draft => ({
   lines: e.lines ? String(e.lines) : '',
   result: e.result,
   note: e.note ?? '',
+  quick: !e.surahFrom,
 })
 
 const initialRow = (s: SheetStudent): RowState => ({
   sabaq: s.sabaq ? toDraft(s.sabaq) : emptyDraft(s.progress.nextFrom),
   murajaca: s.murajaca ? toDraft(s.murajaca) : emptyDraft(s.progress.lastSabaq ? { surah: s.progress.lastSabaq.surahFrom, ayah: s.progress.lastSabaq.ayahFrom } : null),
-  showMurajaca: !!s.murajaca,
+  showMurajaca: !!s.murajaca?.surahFrom,
+  detail: !!s.sabaq?.surahFrom || !!s.murajaca?.surahFrom,
   dirtySabaq: false,
   dirtyMurajaca: false,
   clearSabaq: false,
@@ -74,6 +85,7 @@ export default function Hifdh() {
   // Only Qur'an classes (Xanaano / Higgaad are kept out of this section).
   const hifdhClasses = classes.data?.filter((c) => c.hifdh_enabled)
   const classId = params.get('classId') ?? ''
+  const groupId = params.get('groupId') ?? ''
 
   useEffect(() => {
     if (!classId && hifdhClasses?.length) {
@@ -91,8 +103,11 @@ export default function Hifdh() {
 
   const tabs: { value: Tab; label: string; icon: ReactNode }[] = [
     { value: 'daily', label: t('hif.tab.daily'), icon: <ClipboardList className="h-4 w-4" /> },
+    { value: 'groups', label: t('hif.tab.groups'), icon: <Users className="h-4 w-4" /> },
     { value: 'board', label: t('hif.tab.board'), icon: <BookOpenCheck className="h-4 w-4" /> },
+    { value: 'week', label: t('hif.tab.week'), icon: <ClipboardList className="h-4 w-4" /> },
     { value: 'exams', label: t('hif.tab.exams'), icon: <Trophy className="h-4 w-4" /> },
+    { value: 'subac', label: t('hif.tab.subac'), icon: <Mic className="h-4 w-4" /> },
     { value: 'pace', label: t('hif.tab.pace'), icon: <ClipboardList className="h-4 w-4" /> },
   ]
 
@@ -108,7 +123,11 @@ export default function Hifdh() {
       ) : !config.data || !hifdhClasses ? (
         <Spinner />
       ) : tab === 'pace' ? (
-        <PaceTable config={config.data} onSaved={config.reload} />
+        <div className="space-y-6">
+          <Levels canManage={config.data.canManage} />
+          <Scoring config={config.data} onSaved={config.reload} />
+          <PaceTable config={config.data} onSaved={config.reload} />
+        </div>
       ) : !hifdhClasses.length ? (
         <Card><EmptyState title={t('dash.teacher.noClasses')} /></Card>
       ) : (
@@ -120,7 +139,12 @@ export default function Hifdh() {
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setParam('classId', String(c.id))}
+                  onClick={() => {
+                    const next = new URLSearchParams(params)
+                    next.set('classId', String(c.id))
+                    next.delete('groupId')
+                    setParams(next)
+                  }}
                   className={`flex shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
                     active ? 'border-burgundy-800 bg-burgundy-800 text-white shadow-sm' : 'border-slate-200 bg-white text-charcoal-800 hover:border-burgundy-300'
                   }`}
@@ -131,8 +155,16 @@ export default function Hifdh() {
               )
             })}
           </div>
-          {needsClass && classId && tab === 'daily' && <DailySheet classId={classId} config={config.data} canWrite={can('hifdh.write')} />}
-          {tab === 'board' && classId && <Board classId={classId} />}
+          {classId && (tab === 'daily' || tab === 'board' || tab === 'subac' || tab === 'week') && (
+            <div className="mb-4">
+              <GroupChips classId={classId} value={groupId} includeNone={tab !== 'subac'} onChange={(v) => { const next = new URLSearchParams(params); if (v) next.set('groupId', v); else next.delete('groupId'); setParams(next) }} />
+            </div>
+          )}
+          {needsClass && classId && tab === 'daily' && <DailySheet classId={classId} groupId={groupId} config={config.data} canWrite={can('hifdh.write')} />}
+          {tab === 'groups' && classId && <Groups classId={classId} canWrite={can('hifdh.write')} />}
+          {tab === 'board' && classId && <Board classId={classId} groupId={groupId} />}
+          {tab === 'week' && classId && <Weekly classId={classId} groupId={groupId} />}
+          {tab === 'subac' && classId && <Subac classId={classId} groupId={groupId} canWrite={can('hifdh.write')} />}
           {tab === 'exams' && classId && <Exams classId={classId} config={config.data} canWrite={can('hifdh.write')} />}
         </>
       )}
@@ -142,12 +174,12 @@ export default function Hifdh() {
 
 // ───────────────────────── Daily sheet ─────────────────────────
 
-function DailySheet({ classId, config, canWrite }: { classId: string; config: HifdhConfig; canWrite: boolean }) {
+function DailySheet({ classId, groupId, config, canWrite }: { classId: string; groupId: string; config: HifdhConfig; canWrite: boolean }) {
   const { t } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
   const [day, setDay] = useState(todayISO())
-  const sheet = useApi<Sheet>('/hifdh/sheet', { classId, date: day })
+  const sheet = useApi<Sheet>('/hifdh/sheet', { classId, date: day, groupId: groupId || undefined })
   const [rows, setRows] = useState<Record<number, RowState>>({})
   const [saving, setSaving] = useState(false)
 
@@ -170,12 +202,26 @@ function DailySheet({ classId, config, canWrite }: { classId: string; config: Hi
     setRows((r) => ({ ...r, [id]: { ...r[id], ...p } }))
   }
 
+  const quickSabaq = (id: number, lines: number, ok: boolean) =>
+    patch(id, { sabaq: { ...emptyDraft(), result: ok ? 'excellent' : 'not_done', lines: ok ? String(lines) : '', quick: true }, dirtySabaq: true, clearSabaq: false })
+  const quickMurajaca = (id: number, ok: boolean) =>
+    patch(id, { murajaca: { ...emptyDraft(), result: ok ? 'excellent' : 'not_done', lines: '0', quick: true }, dirtyMurajaca: true, clearMurajaca: false })
+  function markAll() {
+    if (!sheet.data) return
+    for (const s of sheet.data.students) {
+      const absent = s.attendance === 'absent' || s.attendance === 'excused'
+      if (absent || !s.scheduled || !s.progress.quota || rows[s.studentId]?.sabaq.result) continue
+      quickSabaq(s.studentId, s.progress.quota, true)
+    }
+  }
+
   const recorded = Object.values(rows).filter((r) => r.sabaq.result && !r.clearSabaq).length
 
   function payloadEntry(d: Draft, kind: 'sabaq' | 'murajaca', name: string) {
     if (!d.result) return undefined
     const base = { result: d.result, note: d.note.trim() || null, lines: Number(d.lines || 0) }
     if (d.result === 'not_done') return base
+    if (d.quick) return { ...base, quick: true }
     if (!d.surahFrom || !d.surahTo || !d.ayahFrom || !d.ayahTo) throw new Error(t('hif.needRange', { name }))
     if (kind === 'sabaq' && !base.lines) throw new Error(t('hif.needLines', { name }))
     return { ...base, surahFrom: d.surahFrom, ayahFrom: Number(d.ayahFrom), surahTo: d.surahTo, ayahTo: Number(d.ayahTo) }
@@ -216,6 +262,9 @@ function DailySheet({ classId, config, canWrite }: { classId: string; config: Hi
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <input type="date" className="input w-auto" value={day} max={todayISO()} onChange={(e) => e.target.value && setDay(e.target.value)} />
+        {editable && sheet.data?.students.some((x) => x.progress.quota) && (
+          <Button variant="secondary" size="sm" icon={<Check className="h-4 w-4" />} onClick={markAll}>{t('hq.markAll')}</Button>
+        )}
         {sheet.data && <Badge tone={dayTone[sheet.data.dayType]}>{t(`hif.day${sheet.data.dayType[0].toUpperCase()}${sheet.data.dayType.slice(1)}` as never)}</Badge>}
       </div>
 
@@ -271,40 +320,55 @@ function DailySheet({ classId, config, canWrite }: { classId: string; config: Hi
 
                 {absent ? null : (
                   <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
-                    <EntryEditor
-                      kind="sabaq"
-                      
-                      draft={r.sabaq}
-                      disabled={!editable}
-                      targetHint={String(p.pace.min)}
-                      onChange={(d) => patch(s.studentId, { sabaq: d, dirtySabaq: true, clearSabaq: false })}
-                      onClear={
-                        s.sabaq || r.sabaq.result
-                          ? () => patch(s.studentId, { sabaq: emptyDraft(p.nextFrom), dirtySabaq: !!s.sabaq, clearSabaq: !!s.sabaq })
-                          : undefined
-                      }
-                    />
-                    {r.showMurajaca ? (
-                      <EntryEditor
-                        kind="murajaca"
-                        
-                        draft={r.murajaca}
+                    {p.quota && !r.detail ? (
+                      <QuickRow
+                        quota={p.quota}
+                        scheduled={s.scheduled}
                         disabled={!editable}
-                        onChange={(d) => patch(s.studentId, { murajaca: d, dirtyMurajaca: true, clearMurajaca: false })}
-                        onClear={() =>
-                          patch(s.studentId, { murajaca: emptyDraft(), showMurajaca: false, dirtyMurajaca: !!s.murajaca, clearMurajaca: !!s.murajaca })
-                        }
+                        sabaq={r.sabaq}
+                        murajaca={r.murajaca}
+                        onSabaq={(ok) => quickSabaq(s.studentId, p.quota!, ok)}
+                        onMurajaca={(ok) => quickMurajaca(s.studentId, ok)}
+                        onDetail={() => patch(s.studentId, { detail: true, sabaq: r.sabaq.quick ? emptyDraft(p.nextFrom) : r.sabaq, dirtySabaq: r.sabaq.quick ? false : r.dirtySabaq })}
+                        onClear={() => patch(s.studentId, { sabaq: emptyDraft(p.nextFrom), murajaca: emptyDraft(), dirtySabaq: !!s.sabaq, clearSabaq: !!s.sabaq, dirtyMurajaca: !!s.murajaca, clearMurajaca: !!s.murajaca })}
+                        hasRecord={!!(r.sabaq.result || r.murajaca.result)}
                       />
                     ) : (
-                      editable && (
-                        <button
-                          type="button"
-                          onClick={() => patch(s.studentId, { showMurajaca: true })}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-800 hover:underline"
-                        >
-                          <Plus className="h-3.5 w-3.5" /> {t('hif.murajaca')}
-                        </button>
-                      )
+                      <>
+                        <EntryEditor
+                          kind="sabaq"
+                          draft={r.sabaq}
+                          disabled={!editable}
+                          targetHint={String(p.pace.min)}
+                          onChange={(d) => patch(s.studentId, { sabaq: d, dirtySabaq: true, clearSabaq: false })}
+                          onClear={
+                            s.sabaq || r.sabaq.result
+                              ? () => patch(s.studentId, { sabaq: emptyDraft(p.nextFrom), dirtySabaq: !!s.sabaq, clearSabaq: !!s.sabaq })
+                              : undefined
+                          }
+                        />
+                        {r.showMurajaca ? (
+                          <EntryEditor
+                            kind="murajaca"
+                            draft={r.murajaca}
+                            disabled={!editable}
+                            onChange={(d) => patch(s.studentId, { murajaca: d, dirtyMurajaca: true, clearMurajaca: false })}
+                            onClear={() =>
+                              patch(s.studentId, { murajaca: emptyDraft(), showMurajaca: false, dirtyMurajaca: !!s.murajaca, clearMurajaca: !!s.murajaca })
+                            }
+                          />
+                        ) : (
+                          editable && (
+                            <button
+                              type="button"
+                              onClick={() => patch(s.studentId, { showMurajaca: true })}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-800 hover:underline"
+                            >
+                              <Plus className="h-3.5 w-3.5" /> {t('hif.murajaca')}
+                            </button>
+                          )
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -326,6 +390,77 @@ function DailySheet({ classId, config, canWrite }: { classId: string; config: Hi
               {t('hif.save')}
             </Button>
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Quick ✓ / ✗ for a child who has a quota (group / level / personal): one tap each for cashar and revision. */
+function QuickRow({
+  quota,
+  scheduled,
+  disabled,
+  sabaq,
+  murajaca,
+  onSabaq,
+  onMurajaca,
+  onDetail,
+  onClear,
+  hasRecord,
+}: {
+  quota: number
+  scheduled: boolean
+  disabled: boolean
+  sabaq: Draft
+  murajaca: Draft
+  onSabaq: (ok: boolean) => void
+  onMurajaca: (ok: boolean) => void
+  onDetail: () => void
+  onClear: () => void
+  hasRecord: boolean
+}) {
+  const { t } = useT()
+  const btn = (on: boolean, tone: 'ok' | 'no') =>
+    `inline-flex h-10 items-center gap-1.5 rounded-xl border px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+      on
+        ? tone === 'ok'
+          ? 'border-transparent bg-sage-600 text-white shadow-sm'
+          : 'border-transparent bg-red-600 text-white shadow-sm'
+        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+    }`
+  const sOk = sabaq.result === 'good' || sabaq.result === 'excellent' || sabaq.result === 'weak'
+  const sNo = sabaq.result === 'not_done'
+  const mOk = !!murajaca.result && murajaca.result !== 'not_done'
+  const mNo = murajaca.result === 'not_done'
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-[8rem] text-[11px] font-bold uppercase tracking-wider text-burgundy-800">
+          {t('hif.sabaq')}
+          <div className="mt-0.5 text-[11px] font-semibold normal-case tracking-normal text-slate-500">{t('hq.quotaToday', { n: quota })}</div>
+        </div>
+        <button type="button" disabled={disabled} className={btn(sOk, 'ok')} onClick={() => onSabaq(true)}>
+          <Check className="h-4 w-4" /> {t('hq.done')}{sOk && sabaq.lines ? ` · ${sabaq.lines}` : ''}
+        </button>
+        <button type="button" disabled={disabled} className={btn(sNo, 'no')} onClick={() => onSabaq(false)}>
+          <X className="h-4 w-4" /> {t('hq.missed')}
+        </button>
+        {!scheduled && <Badge tone="gray">{t('hq.notScheduled')}</Badge>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-[8rem] text-[11px] font-bold uppercase tracking-wider text-burgundy-800">{t('hif.murajaca')}</div>
+        <button type="button" disabled={disabled} className={btn(mOk, 'ok')} onClick={() => onMurajaca(true)}>
+          <Check className="h-4 w-4" /> {t('hq.done')}
+        </button>
+        <button type="button" disabled={disabled} className={btn(mNo, 'no')} onClick={() => onMurajaca(false)}>
+          <X className="h-4 w-4" /> {t('hq.missed')}
+        </button>
+      </div>
+      {!disabled && (
+        <div className="flex gap-4">
+          <button type="button" onClick={onDetail} className="text-xs font-semibold text-burgundy-800 hover:underline">{t('hq.details')}</button>
+          {hasRecord && <button type="button" onClick={onClear} className="text-xs font-semibold text-slate-500 hover:underline">{t('common.delete')}</button>}
         </div>
       )}
     </div>

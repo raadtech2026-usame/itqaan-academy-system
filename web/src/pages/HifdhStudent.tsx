@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Modal, Spinner, TableWrap, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { date, shortDate, todayISO } from '../lib/format'
-import { JuzBar, paceText, RESULT_COLORS, rangeText, StatusBadge, useJuzLabel, type EntryOut, type Progress, type Result } from '../lib/hifdh'
+import { seqOfQuranJuz } from '@shared/hifdh'
+import { DayChips, durationText, JuzBar, LevelBar, paceText, RESULT_COLORS, rangeText, StatusBadge, useDaysText, useJuzLabel, type EntryOut, type Group, type Level, type Progress, type Result } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { SERIES } from '../lib/colors'
@@ -17,6 +18,8 @@ interface Detail {
   series: { date: string; actual: number; expMin: number; expMax: number }[]
   entries: (EntryOut & { date: string; kind: 'sabaq' | 'murajaca'; recordedBy: string | null })[]
   exams: { date: string; score: number; scope: string | null; note: string | null; rank: number; participants: number }[]
+  levelLog: { levelId: number | null; levelName: string | null; startedOn: string; linesAtStart: number }[]
+  subac: { id: number; date: string; juzFrom: number; juzTo: number; basePoints: number; mistakes: number; rank: number; participants: number }[]
   canWrite: boolean
 }
 
@@ -25,6 +28,7 @@ export default function HifdhStudent() {
   const { t, lang } = useT()
   const navigate = useNavigate()
   const juzLabel = useJuzLabel()
+  const daysText = useDaysText()
   const { data, error, loading, reload } = useApi<Detail>(`/hifdh/student/${id}`)
   const [planOpen, setPlanOpen] = useState(false)
 
@@ -60,9 +64,16 @@ export default function HifdhStudent() {
             <div className="mt-1 flex flex-wrap gap-x-4 text-sm text-slate-500">
               <Link to={`/students/${s.id}`} className="font-semibold text-burgundy-800 hover:underline">{s.admissionNo}</Link>
               <span>{s.className ?? '—'}</span>
+              {p.group && <span className="font-semibold text-charcoal-800">{t('hg.planGroup')}: {p.group.name}</span>}
             </div>
+            {p.hasPlan && (
+              <div className="mt-1 text-xs text-slate-500">
+                {t('hg.quota')}: {p.quota ? t('hg.quotaLines', { n: p.quota }) : paceText(t, p.pace)} ({t(`hg.source.${p.quotaSource}` as never)}) · {t('hg.days')}: {daysText(p.days)}
+              </div>
+            )}
           </div>
           <div className="no-print flex gap-2">
+            <Link to={`/hifdh/student/${s.id}/week`}><Button variant="secondary" size="sm">{t('wk.card')}</Button></Link>
             <Button variant="secondary" size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>
             {data.canWrite && (
               <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setPlanOpen(true)}>{p.hasPlan ? t('hif.editPlan') : t('hif.setPlan')}</Button>
@@ -74,6 +85,46 @@ export default function HifdhStudent() {
           <Card><EmptyState title={t('hif.noEntries')} /></Card>
         ) : (
           <>
+            {/* The two progress bars: the level, and the whole Qur'an */}
+            <div className="grid gap-5 md:grid-cols-2">
+              <Card title={t('hg.levelProgress')}>
+                {p.level ? (
+                  <div className="space-y-2">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <div className="font-heading text-lg font-bold text-charcoal-900">{p.level.name}</div>
+                      <div className="tabular font-heading text-2xl font-bold text-charcoal-900">{p.level.percent}%</div>
+                    </div>
+                    <div className="text-sm text-slate-600">
+                      {p.level.juzFrom === p.level.juzTo ? juzLabel(p.level.juzFrom) : `${juzLabel(p.level.juzFrom)} → ${juzLabel(p.level.juzTo)}`} · {p.level.doneLines}/{p.level.totalLines} {t('hif.lines')}
+                    </div>
+                    <LevelBar percent={p.level.percent} state={p.level.state} />
+                    <div className="text-xs text-slate-500">
+                      {p.level.state === 'done'
+                        ? t('hg.levelDone')
+                        : p.level.state === 'not_started'
+                          ? t('hg.levelNotStarted')
+                          : p.level.remaining
+                            ? t('hg.levelRemaining', { d: p.level.remaining.days, m: p.level.remaining.months })
+                            : null}
+                    </div>
+                    {p.level.duration && <div className="text-xs text-slate-400">{durationText(t, p.level.duration)}</div>}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-500">{t('hg.noLevel')}</p>
+                )}
+              </Card>
+              <Card title={t('hg.quranProgress')}>
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div className="font-heading text-lg font-bold text-charcoal-900">{juzLabel(pos.quranJuz)}</div>
+                    <div className="tabular font-heading text-2xl font-bold text-charcoal-900">{pos.percent}%</div>
+                  </div>
+                  <div className="text-sm text-slate-600">{t('hif.page', { p: pos.page, l: pos.lineOnPage })} · {t('hif.completedJuz', { n: pos.completedJuz })}</div>
+                  <JuzBar progress={p} />
+                </div>
+              </Card>
+            </div>
+
             {/* Where they are vs. where they should be */}
             <Card title={t('hif.whereNow')}>
               <div className="grid gap-5 md:grid-cols-3">
@@ -128,6 +179,40 @@ export default function HifdhStudent() {
               </Card>
             </div>
           </>
+        )}
+
+        {(data.levelLog.length > 0 || data.subac.length > 0) && (
+          <div className="grid gap-5 md:grid-cols-2">
+            <Card title={t('hg.levelHistory')} padded={false}>
+              {!data.levelLog.length ? <EmptyState title={t('hif.noEntries')} /> : (
+                <ul className="divide-y divide-slate-100">
+                  {data.levelLog.map((l, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                      <span className="font-semibold text-charcoal-900">{l.levelName ?? '—'}</span>
+                      <span className="text-slate-500">{shortDate(l.startedOn, lang)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card title={t('sb.mine')} padded={false}>
+              {!data.subac.length ? <EmptyState title={t('sb.empty')} /> : (
+                <ul className="divide-y divide-slate-100">
+                  {data.subac.map((x) => (
+                    <li key={x.id} className="flex items-center gap-3 px-5 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-charcoal-900">{shortDate(x.date, lang)}</div>
+                        <div className="text-[11px] text-slate-500">{x.juzFrom === x.juzTo ? juzLabel(x.juzFrom) : `${juzLabel(x.juzFrom)} → ${juzLabel(x.juzTo)}`}</div>
+                      </div>
+                      <Badge tone={x.rank === 1 ? 'green' : 'burgundy'}>#{x.rank}/{x.participants}</Badge>
+                      <span className="tabular w-20 text-right text-sm text-slate-600">{x.mistakes ? t('sb.mistakesN', { n: x.mistakes }) : t('sb.noMistakes')}</span>
+                      <span className="tabular w-14 text-right text-sm font-bold text-charcoal-900">{Math.max(0, x.basePoints - x.mistakes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
         )}
 
         <div className="grid gap-5 xl:grid-cols-3">
@@ -237,6 +322,19 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
   const [target, setTarget] = useState(p.dailyTarget ? String(p.dailyTarget) : '')
   const [notes, setNotes] = useState(p.planNotes ?? '')
   const [busy, setBusy] = useState(false)
+  const groups = useApi<Group[]>('/hifdh/groups', { classId: detail.student.classId })
+  const levels = useApi<Level[]>('/hifdh/levels')
+  const juzLabel = useJuzLabel()
+  const [groupId, setGroupId] = useState(p.group ? String(p.group.id) : '')
+  const config = useApi<{ juzOrder: 'desc' | 'amma_first' }>('/hifdh/config')
+  const [levelId, setLevelId] = useState(p.ownLevelId ? String(p.ownLevelId) : '')
+  const [days, setDays] = useState<number[] | null>(p.ownDays)
+  const ownLevel = levels.data?.find((l) => String(l.id) === (levelId || String(groups.data?.find((g) => String(g.id) === groupId)?.levelId ?? '')))
+  const startOfLevel = () => {
+    if (!ownLevel) return
+    const idx = [...Array(ownLevel.juzTo - ownLevel.juzFrom + 1)].map((_, i) => seqOfQuranJuz(ownLevel.juzFrom + i, config.data?.juzOrder ?? 'desc') - 1)
+    setStartLines(String(Math.min(...idx) * 300))
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -247,6 +345,9 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
         startLines: Number(startLines || 0),
         dailyTarget: target ? Number(target) : null,
         notes: notes.trim() || null,
+        groupId: groupId ? Number(groupId) : null,
+        levelId: levelId ? Number(levelId) : null,
+        days,
       })
       toast(t('hif.planSaved'))
       onSaved()
@@ -279,6 +380,27 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
                 <input className="input" inputMode="numeric" value={startLines} onChange={(e) => setStartLines(e.target.value.replace(/\D/g, '').slice(0, 4))} />
               </Field>
             </div>
+            <Field label={t('hg.planGroup')}>
+              <select className="input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+                <option value="">{t('hg.noGroup')}</option>
+                {groups.data?.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </Field>
+            <Field label={t('hg.planLevel')} hint={t('hg.planLevelHint')}>
+              <select className="input" value={levelId} onChange={(e) => setLevelId(e.target.value)}>
+                <option value="">—</option>
+                {levels.data?.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name} — {l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`}</option>
+                ))}
+              </select>
+              {ownLevel && (
+                <button type="button" onClick={startOfLevel} className="mt-2 text-xs font-semibold text-burgundy-800 hover:underline">{t('hg.startOfLevel')}</button>
+              )}
+            </Field>
+            <Field label={t('hg.planDays')} hint={t('hg.daysHint')}>
+              <DayChips value={days ?? p.days} onChange={(v) => setDays(v.length ? v : null)} />
+              {days && <button type="button" onClick={() => setDays(null)} className="mt-2 text-xs font-semibold text-burgundy-800 hover:underline">{t('hg.resetDays')}</button>}
+            </Field>
             <Field label={t('hif.planTarget')} hint={t('hif.planTargetHint')}>
               <input className="input" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/\D/g, '').slice(0, 3))} />
             </Field>
