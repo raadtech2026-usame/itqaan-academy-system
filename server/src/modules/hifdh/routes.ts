@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, TOTAL_LINES } from '../../../../shared/hifdh.js'
 import { validAyah } from '../../../../shared/quran.js'
+import { ayahRangeLines, juzAtLine } from '../../../../shared/mushaf.js'
 import { many, one, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { diffDays, todayISO, weekday } from '../../lib/dates.js'
@@ -182,6 +183,22 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
     [ids, d.classId],
   )
   const by = new Map(valid.map((v) => [v.id, v]))
+  // A new lesson must stay inside the child's level (e.g. a juz 30 child cannot be given Nuh).
+  const levelOf = await loadProgress(ids, await getSetting('hifdh'), todayISO())
+  for (const r of d.records) {
+    const e = r.sabaq
+    const lv = levelOf.get(r.studentId)?.level
+    if (!e || !lv || e.result === 'not_done' || !e.surahFrom || !e.ayahFrom || !e.surahTo || !e.ayahTo) continue
+    if (!validAyah(e.surahFrom, e.ayahFrom) || !validAyah(e.surahTo, e.ayahTo)) continue
+    const lo = Math.min(lv.juzFrom, lv.juzTo)
+    const hi = Math.max(lv.juzFrom, lv.juzTo)
+    const a = juzAtLine(ayahRangeLines(e.surahFrom, e.ayahFrom, e.surahFrom, e.ayahFrom)[0])
+    const b = juzAtLine(ayahRangeLines(e.surahTo, e.ayahTo, e.surahTo, e.ayahTo)[0])
+    if (a < lo || b > hi || a > hi || b < lo) {
+      const name = by.get(r.studentId)?.full_name ?? ''
+      throw badRequest(`${name}: this lesson is in juz ${a === b ? a : `${a}–${b}`}, but the level "${lv.name}" is juz ${lo === hi ? lo : `${lo}–${hi}`}. Change the child's level first, or choose a surah inside the level.`)
+    }
+  }
   let saved = 0
   await tx(async (c) => {
     for (const r of d.records) {
