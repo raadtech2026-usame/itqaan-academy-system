@@ -14,7 +14,7 @@ import { useToast } from '../lib/toast'
 interface Detail {
   student: { id: number; fullName: string; admissionNo: string; gender: string; classId: number | null; className: string | null }
   progress: Progress
-  juzMap: { seq: number; quranJuz: number; lines: number; current: boolean }[]
+  juzMap: { seq: number; quranJuz: number; lines: number; total: number; current: boolean }[]
   series: { date: string; actual: number; expMin: number; expMax: number }[]
   entries: (EntryOut & { date: string; kind: 'sabaq' | 'murajaca'; recordedBy: string | null })[]
   exams: { date: string; score: number; scope: string | null; note: string | null; rank: number; participants: number }[]
@@ -168,10 +168,10 @@ export default function HifdhStudent() {
               <Card title={t('hif.juzMap')}>
                 <div className="grid grid-cols-5 gap-2 sm:grid-cols-6">
                   {data.juzMap.map((j) => (
-                    <div key={j.seq} className={`rounded-xl border p-2 text-center ${j.current ? 'border-burgundy-400 bg-burgundy-50' : 'border-slate-200'}`} title={`${j.lines}/300`}>
+                    <div key={j.seq} className={`rounded-xl border p-2 text-center ${j.current ? 'border-burgundy-400 bg-burgundy-50' : 'border-slate-200'}`} title={`${j.lines}/${j.total}`}>
                       <div className="text-[11px] font-bold text-charcoal-900">{j.quranJuz}</div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full" style={{ width: `${(j.lines / 300) * 100}%`, background: j.lines >= 300 ? SERIES.s3 : SERIES.s2 }} />
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, (j.lines / j.total) * 100)}%`, background: j.lines >= j.total - 1 ? SERIES.s3 : SERIES.s2 }} />
                       </div>
                     </div>
                   ))}

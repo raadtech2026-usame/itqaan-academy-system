@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { expectedSeries, HIFDH_RESULTS, positionOf, seqJuzOf, TOTAL_LINES, quranJuzOf } from '../../../../shared/hifdh.js'
+import { seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, TOTAL_LINES } from '../../../../shared/hifdh.js'
 import { validAyah } from '../../../../shared/quran.js'
 import { many, one, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
@@ -466,15 +466,13 @@ hifdhRouter.get('/student/:id', async (req, res) => {
   }
 
   // Per-juz completion for the map.
-  const juzMap = Array.from({ length: 30 }, (_, i) => {
-    const seq = i + 1
-    return {
-      seq,
-      quranJuz: quranJuzOf(seq, cfg.juzOrder),
-      lines: Math.max(0, Math.min(300, progress.lines - i * 300)),
-      current: seq === seqJuzOf(progress.lines) && progress.lines < TOTAL_LINES,
-    }
-  })
+  const juzMap = seqLayout(cfg.juzOrder).map((j, i) => ({
+    seq: i + 1,
+    quranJuz: j.juz,
+    lines: progress.juzCover[j.juz - 1],
+    total: Math.round(j.len),
+    current: j.juz === progress.position.quranJuz && progress.lines > 0 && progress.lines < TOTAL_LINES,
+  }))
 
   res.json({
     student: { id: s.id, fullName: s.full_name, admissionNo: s.admission_no, gender: s.gender, dateOfBirth: s.date_of_birth, classId: s.class_id, className: s.class_name },

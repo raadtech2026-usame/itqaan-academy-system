@@ -4,6 +4,11 @@ import {
   expectedSeries,
   levelDuration,
   levelProgress,
+  buildCoverage,
+  juzCoverage,
+  positionFromCoverage,
+  seqLayout,
+  type CoverageEntry,
   type LevelDuration,
   type LevelProgress,
   paceForJuz,
@@ -79,6 +84,8 @@ export interface Progress {
   nextFrom: { surah: number; ayah: number } | null
   /** New memorisation lines in the last 7 days. */
   weekLines: number
+  /** Lines memorised in each Qur'an juz (index 0 = juz 1), from the surahs/ayahs recited. */
+  juzCover: number[]
   /** Estimated finish window (earliest at the top pace, latest at the bottom pace). */
   projection: { from: string; to: string } | null
 }
@@ -156,7 +163,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
   const out = new Map<number, Progress>()
   if (!studentIds.length) return out
 
-  const [plans, sums, lasts, absences] = await Promise.all([
+  const [plans, sums, lasts, absences, allEntries] = await Promise.all([
     many<PlanRow>(
       `SELECT student_id, start_date, start_lines, daily_target, notes, group_id, level_id, days, expect_from, expect_lines
          FROM student_hifdh_plans WHERE student_id = ANY($1::int[])`,
@@ -186,7 +193,21 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       [studentIds],
       db,
     ),
+    many<{ student_id: number; surah_from: number | null; ayah_from: number | null; surah_to: number | null; ayah_to: number | null; lines: number }>(
+      `SELECT student_id, surah_from, ayah_from, surah_to, ayah_to, lines
+         FROM hifdh_entries
+        WHERE student_id = ANY($1::int[]) AND kind = 'sabaq' AND result <> 'not_done'
+        ORDER BY entry_date, id`,
+      [studentIds],
+      db,
+    ),
   ])
+  const entriesBy = new Map<number, CoverageEntry[]>()
+  for (const e of allEntries) {
+    if (!entriesBy.has(e.student_id)) entriesBy.set(e.student_id, [])
+    entriesBy.get(e.student_id)!.push({ surahFrom: e.surah_from, ayahFrom: e.ayah_from, surahTo: e.surah_to, ayahTo: e.ayah_to, lines: e.lines })
+  }
+  const layout = seqLayout(cfg.juzOrder)
 
   const groupIds = [...new Set(plans.map((p) => p.group_id).filter((x): x is number => x !== null))]
   const groups = groupIds.length ? await many<GroupRow>('SELECT id, name, level_id, daily_lines, days FROM hifdh_groups WHERE id = ANY($1::int[])', [groupIds], db) : []
@@ -213,9 +234,15 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       : null
     const startLines = plan?.start_lines ?? 0
     const lines = Math.min(TOTAL_LINES, startLines + (sum?.lines ?? 0))
-    const position = positionOf(lines, cfg.juzOrder)
     const group = plan?.group_id ? groupBy.get(plan.group_id) ?? null : null
     const levelRow = levelBy.get(plan?.level_id ?? group?.level_id ?? -1) ?? null
+    // Where the child really is comes from the surahs/ayahs recited (Nuh is juz 29 whatever the order);
+    // the pace comparison below keeps using plain line counts.
+    const firstJuz = levelRow ? layout.find((j) => j.juz >= Math.min(levelRow.juz_from, levelRow.juz_to) && j.juz <= Math.max(levelRow.juz_from, levelRow.juz_to))?.juz ?? null : null
+    const cov = buildCoverage(cfg.juzOrder, startLines, entriesBy.get(id) ?? [], firstJuz)
+    const where = positionFromCoverage(cov, cfg.juzOrder)
+    const pos = positionOf(lines, cfg.juzOrder)
+    const position = lines > 0 ? { ...pos, quranJuz: where.quranJuz, completedJuz: where.completedJuz, page: where.page, lineOnPage: where.lineOnPage } : pos
     // Quota and days: the child's own setting, else the group's, else the level's, else the academy pace.
     const override = plan?.daily_target ?? group?.daily_lines ?? levelRow?.daily_lines ?? null
     const quotaSource: Progress['quotaSource'] = plan?.daily_target ? 'student' : group?.daily_lines ? 'group' : levelRow ? 'level' : 'pace'
@@ -223,7 +250,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
     const paceNow = override ? { min: override, max: override } : paceForJuz(cfg.pace, seqJuzOf(lines))
     let level: LevelInfo | null = null
     if (levelRow) {
-      const lp = levelProgress(lines, levelRow.juz_from, levelRow.juz_to, cfg.juzOrder)
+      const lp = levelProgress(cov.merged, levelRow.juz_from, levelRow.juz_to, cfg.juzOrder)
       level = {
         ...lp,
         id: levelRow.id,
@@ -263,6 +290,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       lastSabaq,
       nextFrom: nextPosition(lastSabaq),
       weekLines: sum?.week_lines ?? 0,
+      juzCover: juzCoverage(cov.merged, cfg.juzOrder).map((x) => Math.round(x)),
       projection: null,
     }
 

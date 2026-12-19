@@ -119,6 +119,7 @@ export interface Progress {
   lastSabaq: LastSabaq | null
   nextFrom: { surah: number; ayah: number } | null
   weekLines: number
+  juzCover: number[]
   projection: { from: string; to: string } | null
 }
 

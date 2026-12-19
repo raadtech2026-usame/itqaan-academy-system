@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   assess,
+  buildCoverage,
+  juzCoverage,
+  positionFromCoverage,
   DEFAULT_EXAM_PARTS,
   entryMark,
   subacMark,
@@ -113,14 +116,19 @@ describe('timetable', () => {
 })
 
 describe('levels', () => {
-  it('measures a level (real juz numbers) in the child\'s own sequence', () => {
-    // juz 4–6 in 'desc' order: juz 6 is the 25th juz memorised → lines 7200–8100
-    expect(levelProgress(7200, 4, 6, 'desc')).toMatchObject({ totalLines: 900, doneLines: 0, state: 'not_started' })
-    expect(levelProgress(7500, 4, 6, 'desc')).toMatchObject({ doneLines: 300, percent: 33.3, state: 'in_progress' })
-    expect(levelProgress(8100, 4, 6, 'desc')).toMatchObject({ doneLines: 900, percent: 100, state: 'done' })
-    // Camma (juz 30) is the first thing memorised, whatever the order
-    expect(levelProgress(150, 30, 30, 'desc').percent).toBe(50)
-    expect(levelProgress(150, 30, 30, 'amma_first').percent).toBe(50)
+  it('measures a level from what was really recited (Nuh is juz 29)', () => {
+    // 6 lines of At-Tariq (86:2-15) and Nuh 71:20-28 → only the Nuh part counts for juz 29
+    const cov = buildCoverage('desc', 0, [{ surahFrom: 71, ayahFrom: 20, surahTo: 71, ayahTo: 28, lines: 5 }], null)
+    expect(positionFromCoverage(cov, 'desc').quranJuz).toBe(29)
+    expect(levelProgress(cov.merged, 30, 30, 'desc').doneLines).toBe(0)
+    expect(levelProgress(cov.merged, 29, 29, 'desc').doneLines).toBeGreaterThan(0)
+    expect(juzCoverage(cov.merged, 'desc')[28]).toBeGreaterThan(0)
+  })
+  it('lines already memorised at the start count from the first juz; quick ticks continue from the level', () => {
+    const cov = buildCoverage('desc', 150, [{ surahFrom: null, ayahFrom: null, surahTo: null, ayahTo: null, lines: 30 }], 30)
+    expect(levelProgress(cov.merged, 30, 30, 'desc').percent).toBeGreaterThan(0)
+    const done = buildCoverage('desc', 100000, [], null)
+    expect(levelProgress(done.merged, 1, 30, 'desc').state).toBe('done')
   })
   it('works out how long a level takes from the quota', () => {
     // 3 juz = 900 lines at 15 lines/day, 4 days a week

@@ -9,6 +9,8 @@
  * Everything here is pure (no I/O) so it can be unit-tested and shared by server and web.
  */
 
+import { juzAtLine, juzLines, juzSpan, ayahRangeLines } from './mushaf'
+
 export const LINES_PER_JUZ = 300
 export const LINES_PER_PAGE = 15
 export const TOTAL_JUZ = 30
@@ -199,25 +201,168 @@ export interface LevelProgress {
   state: 'not_started' | 'in_progress' | 'done'
 }
 
-/** How much of a level (Qur'an juz from…to) a child who has memorised `lines` has done. */
-export function levelProgress(lines: number, juzFrom: number, juzTo: number, order: JuzOrder): LevelProgress {
+// ───────────── Where the child actually is (mushaf lines, in memorisation order) ─────────────
+
+/** [start, end) in lines. */
+export type Interval = [number, number]
+
+export interface SeqJuz {
+  juz: number
+  /** Where this juz starts in the child's own sequence (all 30 juz laid end to end in their order). */
+  seqStart: number
+  len: number
+}
+
+/** The 30 juz in the order the child memorises them, with their real (Madina mushaf) lengths. */
+export function seqLayout(order: JuzOrder): SeqJuz[] {
+  const juzList = order === 'amma_first' ? [30, ...Array.from({ length: 29 }, (_, i) => i + 1)] : Array.from({ length: 30 }, (_, i) => 30 - i)
+  let at = 0
+  return juzList.map((juz) => {
+    const [a, b] = juzLines(juz)
+    const row = { juz, seqStart: at, len: b - a }
+    at += b - a
+    return row
+  })
+}
+
+export function mergeIntervals(iv: Interval[]): Interval[] {
+  const sorted = iv.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])
+  const out: Interval[] = []
+  for (const [a, b] of sorted) {
+    const last = out[out.length - 1]
+    if (last && a <= last[1] + 1e-9) last[1] = Math.max(last[1], b)
+    else out.push([a, b])
+  }
+  return out
+}
+
+export function coverageIn(merged: readonly Interval[], from: number, to: number): number {
+  let n = 0
+  for (const [a, b] of merged) n += Math.max(0, Math.min(b, to) - Math.max(a, from))
+  return n
+}
+
+/** Mushaf line interval → the child's sequence space (an interval spanning two juz becomes two pieces). */
+export function mushafToSeq(iv: Interval, layout: readonly SeqJuz[]): Interval[] {
+  const out: Interval[] = []
+  for (const j of layout) {
+    const [a, b] = juzLines(j.juz)
+    const lo = Math.max(iv[0], a)
+    const hi = Math.min(iv[1], b)
+    if (hi > lo) out.push([j.seqStart + (lo - a), j.seqStart + (hi - a)])
+  }
+  return out
+}
+
+export interface CoverageEntry {
+  surahFrom: number | null
+  ayahFrom: number | null
+  surahTo: number | null
+  ayahTo: number | null
+  lines: number
+}
+
+export interface Coverage {
+  /** Memorised parts, merged, in the child's sequence space. */
+  merged: Interval[]
+  /** Just after the last thing memorised (sequence space). */
+  pointer: number
+  /** Juz of the last entry that had a surah/ayah range (null if none). */
+  lastRangedJuz: number | null
+}
+
+/**
+ * Builds what the child has memorised from the plan's starting lines and the entries in date order.
+ *  - Entries with a surah/ayah range sit exactly where they were recited (Nuh is juz 29, whatever the order).
+ *  - A quick tick (no range) is placed on from the end of the previous one, starting at the level's first juz.
+ *  - "Lines already memorised" at the start are the first lines of the sequence.
+ */
+export function buildCoverage(order: JuzOrder, startLines: number, entries: readonly CoverageEntry[], levelFirstJuz: number | null): Coverage {
+  const layout = seqLayout(order)
+  const total = layout[layout.length - 1].seqStart + layout[layout.length - 1].len
+  const raw: Interval[] = []
+  const start = Math.min(total, Math.max(0, startLines))
+  if (start > 0) raw.push([0, start])
+  let pointer = levelFirstJuz ? Math.max(start, layout.find((j) => j.juz === levelFirstJuz)?.seqStart ?? start) : start
+  let lastRangedJuz: number | null = null
+  for (const e of entries) {
+    if (e.surahFrom && e.ayahFrom && e.surahTo && e.ayahTo) {
+      const pieces = mushafToSeq(ayahRangeLines(e.surahFrom, e.ayahFrom, e.surahTo, e.ayahTo), layout)
+      raw.push(...pieces)
+      if (pieces.length) pointer = pieces[pieces.length - 1][1]
+      lastRangedJuz = juzAtLine(ayahRangeLines(e.surahTo, e.ayahTo, e.surahTo, e.ayahTo)[0])
+    } else if (e.lines > 0) {
+      const to = Math.min(total, pointer + e.lines)
+      raw.push([pointer, to])
+      pointer = to
+    }
+  }
+  return { merged: mergeIntervals(raw), pointer, lastRangedJuz }
+}
+
+/** Covered lines per Qur'an juz (index 0 = juz 1). */
+export function juzCoverage(merged: readonly Interval[], order: JuzOrder): number[] {
+  const out = new Array<number>(30).fill(0)
+  for (const j of seqLayout(order)) out[j.juz - 1] = coverageIn(merged, j.seqStart, j.seqStart + j.len)
+  return out
+}
+
+export interface PositionNow {
+  quranJuz: number
+  seqJuz: number
+  completedJuz: number
+  /** Page within the juz (1 …) and line within that page (1 … 15) of the last thing memorised. */
+  page: number
+  lineOnPage: number
+  /** Where that juz starts in the child's sequence and how long it is — for drawing the juz bar. */
+  juzSeqStart: number
+  juzLen: number
+}
+
+export function positionFromCoverage(cov: Coverage, order: JuzOrder): PositionNow {
+  const layout = seqLayout(order)
+  const last = Math.max(0, cov.pointer - 1e-6)
+  let idx = layout.findIndex((j) => last >= j.seqStart && last < j.seqStart + j.len)
+  if (idx < 0) idx = layout.length - 1
+  const j = layout[idx]
+  const inJuz = Math.max(0, cov.pointer - j.seqStart - (cov.pointer > j.seqStart ? 1e-6 : 0))
+  const completed = layout.filter((x) => coverageIn(cov.merged, x.seqStart, x.seqStart + x.len) >= x.len - 1).length
+  return {
+    quranJuz: j.juz,
+    seqJuz: idx + 1,
+    completedJuz: completed,
+    page: Math.floor(inJuz / LINES_PER_PAGE) + 1,
+    lineOnPage: (Math.floor(inJuz) % LINES_PER_PAGE) + 1,
+    juzSeqStart: j.seqStart,
+    juzLen: j.len,
+  }
+}
+
+/** How much of a level (Qur'an juz from…to) is memorised, measured on the real mushaf. */
+export function levelProgress(merged: readonly Interval[], juzFrom: number, juzTo: number, order: JuzOrder): LevelProgress {
   const lo = Math.min(juzFrom, juzTo)
   const hi = Math.max(juzFrom, juzTo)
   let done = 0
-  let count = 0
-  for (let j = lo; j <= hi; j++) {
-    const idx = seqOfQuranJuz(j, order) - 1
-    done += Math.max(0, Math.min(LINES_PER_JUZ, lines - idx * LINES_PER_JUZ))
-    count++
+  let total = 0
+  for (const j of seqLayout(order)) {
+    if (j.juz < lo || j.juz > hi) continue
+    total += j.len
+    done += coverageIn(merged, j.seqStart, j.seqStart + j.len)
   }
-  const total = count * LINES_PER_JUZ
+  const d = Math.round(done * 10) / 10
   return {
-    juzCount: count,
-    totalLines: total,
-    doneLines: done,
-    percent: Math.round((done / total) * 1000) / 10,
-    state: done <= 0 ? 'not_started' : done >= total ? 'done' : 'in_progress',
+    juzCount: hi - lo + 1,
+    totalLines: Math.round(total),
+    doneLines: Math.round(d),
+    percent: total ? Math.round((done / total) * 1000) / 10 : 0,
+    state: done < 0.5 ? 'not_started' : done >= total - 1 ? 'done' : 'in_progress',
   }
+}
+
+/** Real mushaf lines of a level (juz a … b). */
+export function levelLines(juzFrom: number, juzTo: number): number {
+  const [a, b] = juzSpan(Math.min(juzFrom, juzTo), Math.max(juzFrom, juzTo))
+  return b - a
 }
 
 export interface LevelDuration {

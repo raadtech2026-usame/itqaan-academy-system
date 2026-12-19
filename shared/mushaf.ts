@@ -1,3 +1,5 @@
+import { ayahIndex, surahOf, TOTAL_AYAHS } from './quran'
+
 /**
  * Mushaf Madiina layout: 604 pages × 15 lines. Page → first (surah, ayah) and juz → first page.
  * Source: Tanzil.info Quran metadata (CC BY 3.0) — https://tanzil.net/docs/quran_metadata
@@ -138,3 +140,42 @@ export function lineInfo(line: number): LineInfo {
   const page = pageOfLine(l)
   return { line: l, page, lineOnPage: lineOnPageOf(l), juz: juzOfLine(l), ...pageStartAyah(page) }
 }
+
+// ───────────── Where an ayah sits on the mushaf ─────────────
+
+let pageStartIdx: number[] | null = null
+const pageIdx = (): number[] => {
+  if (!pageStartIdx) {
+    pageStartIdx = []
+    for (let p = 0; p < MUSHAF_PAGES; p++) pageStartIdx.push(ayahIndex(PAGE_START[p * 2], PAGE_START[p * 2 + 1]))
+  }
+  return pageStartIdx
+}
+
+/** Mushaf line position (0 … 9060) of the start of an ayah, spreading a page's lines over its ayahs. */
+function posOfIndex(idx: number): number {
+  if (idx >= TOTAL_AYAHS) return MUSHAF_LINES
+  const starts = pageIdx()
+  let lo = 0
+  let hi = MUSHAF_PAGES - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (starts[mid] <= idx) lo = mid
+    else hi = mid - 1
+  }
+  const next = lo + 1 < MUSHAF_PAGES ? starts[lo + 1] : TOTAL_AYAHS
+  const frac = (idx - starts[lo]) / Math.max(1, next - starts[lo])
+  return lo * MUSHAF_LINES_PER_PAGE + frac * MUSHAF_LINES_PER_PAGE
+}
+
+/** [start, end) mushaf lines covered by an ayah range (surah:ayah → surah:ayah, both included). */
+export function ayahRangeLines(surahFrom: number, ayahFrom: number, surahTo: number, ayahTo: number): [number, number] {
+  const a = posOfIndex(ayahIndex(surahFrom, ayahFrom))
+  const b = posOfIndex(ayahIndex(surahTo, ayahTo) + 1)
+  return b > a ? [a, b] : [a, Math.min(MUSHAF_LINES, a + 0.5)]
+}
+
+/** Juz (1..30) of a mushaf line. */
+export const juzAtLine = (line: number): number => juzOfLine(Math.min(MUSHAF_LINES - 1, Math.max(0, Math.floor(line))))
+
+export const surahName = (n: number): string | undefined => surahOf(n)?.name
