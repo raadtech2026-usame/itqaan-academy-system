@@ -3,7 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Modal, Spinner } from '../ui'
 import { api, ApiError } from '../../lib/api'
-import { DayChips, LevelBar, useDaysText, useJuzLabel, type Group, type Level } from '../../lib/hifdh'
+import { RangeInput, rangeBody, rangeOk, toRangeText } from './RangeInput'
+import { DayChips, LevelBar, paceText, useDaysText, useJuzLabel, type Group, type Level } from '../../lib/hifdh'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { useToast } from '../../lib/toast'
@@ -62,7 +63,7 @@ export function Groups({ classId, canWrite }: { classId: string; canWrite: boole
               </div>
               <div className="mt-3 space-y-1 text-sm text-slate-600">
                 <div>
-                  {t('hg.quota')}: <span className="font-semibold text-charcoal-900">{g.quota ? t('hg.quotaLines', { n: g.quota }) : '—'}</span>
+                  {t('hg.quota')}: <span className="font-semibold text-charcoal-900">{g.quota ? paceText(t, g.quota) : '—'}</span>
                   {g.dailyLines && g.levelId ? <span className="text-xs text-slate-400"> · {t('hg.source.group')}</span> : null}
                 </div>
                 <div>{t('hg.days')}: <span className="font-semibold text-charcoal-900">{daysText(g.effectiveDays)}</span></div>
@@ -106,7 +107,7 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
   const levels = useApi<Level[]>('/hifdh/levels')
   const [name, setName] = useState(group?.name ?? '')
   const [levelId, setLevelId] = useState(group?.levelId ? String(group.levelId) : '')
-  const [lines, setLines] = useState(group?.dailyLines ? String(group.dailyLines) : '')
+  const [lines, setLines] = useState(toRangeText(group?.dailyLines, group?.dailyLinesMax))
   const [days, setDays] = useState<number[] | null>(group?.days ?? null)
   const [busy, setBusy] = useState(false)
   const level = levels.data?.find((l) => String(l.id) === levelId)
@@ -115,7 +116,7 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
     e.preventDefault()
     setBusy(true)
     try {
-      const body = { name: name.trim(), levelId: levelId ? Number(levelId) : null, dailyLines: lines ? Number(lines) : null, days }
+      const body = { name: name.trim(), levelId: levelId ? Number(levelId) : null, dailyLines: rangeBody(lines).min, dailyLinesMax: rangeBody(lines).max, days }
       if (group) await api.put(`/hifdh/groups/${group.id}`, body)
       else await api.post('/hifdh/groups', { ...body, classId: Number(classId) })
       toast(t('hg.saved'))
@@ -135,7 +136,7 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" form="group-form" loading={busy} disabled={!name.trim()}>{t('common.save')}</Button>
+          <Button type="submit" form="group-form" loading={busy} disabled={!name.trim() || !rangeOk(lines)}>{t('common.save')}</Button>
         </>
       }
     >
@@ -148,13 +149,13 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
             <option value="">{t('hg.noLevel')}</option>
             {levels.data?.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name} — {l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`} · {t('hg.quotaLines', { n: l.dailyLines })}
+                {l.name} — {l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`} · {paceText(t, { min: l.dailyLines, max: l.dailyLinesMax })}
               </option>
             ))}
           </select>
         </Field>
-        <Field label={t('hg.quotaOverride')} hint={level ? `${t('hg.quotaOverrideHint')} (${t('hg.quotaLines', { n: level.dailyLines })})` : t('hg.quotaOverrideHint')}>
-          <input className="input" inputMode="numeric" value={lines} onChange={(e) => setLines(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+        <Field label={t('hg.quotaOverride')} hint={level ? `${t('hg.quotaOverrideHint')} (${paceText(t, { min: level.dailyLines, max: level.dailyLinesMax })})` : t('hg.quotaOverrideHint')}>
+          <RangeInput value={lines} onChange={setLines} />
         </Field>
         <Field label={t('hg.daysOverride')} hint={t('hg.daysHint')}>
           <DayChips value={days ?? level?.days ?? [6, 0, 1, 2]} onChange={(v) => setDays(v.length ? v : null)} />

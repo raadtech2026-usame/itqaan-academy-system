@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, Sparkles, TrendingUp } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { HifdhStatus, JuzOrder, PaceRow, Position } from '@shared/hifdh'
+import type { HifdhStatus, JuzOrder, LineRange, PaceRow, Position } from '@shared/hifdh'
 import { SURAHS } from '@shared/quran'
 import { Badge, type Tone } from '../components/ui'
 import { useT, type TKey } from './i18n'
@@ -67,6 +67,7 @@ export interface Level {
   juzFrom: number
   juzTo: number
   dailyLines: number
+  dailyLinesMax: number
   days: number[]
   notes: string | null
   juzCount: number
@@ -83,8 +84,9 @@ export interface Group {
   levelId: number | null
   level: { id: number; name: string; juzFrom: number; juzTo: number } | null
   dailyLines: number | null
+  dailyLinesMax: number | null
   days: number[] | null
-  quota: number | null
+  quota: LineRange | null
   effectiveDays: number[]
   members: number
   memberIds: number[]
@@ -100,17 +102,18 @@ export interface Progress {
   level: LevelInfo | null
   ownLevelId: number | null
   ownDays: number[] | null
-  quota: number | null
+  quota: LineRange | null
   quotaSource: 'student' | 'group' | 'level' | 'pace'
   days: number[]
   baseDate: string | null
   baseLines: number
   startDate: string | null
   startLines: number
-  dailyTarget: number | null
+  dailyTarget: LineRange | null
   planNotes: string | null
   lines: number
-  position: Position
+  position: Position & { juzDone: number; juzLen: number }
+  average: number | null
   pace: { min: number; max: number }
   expected: { min: number; max: number } | null
   status: HifdhStatus
@@ -157,6 +160,10 @@ export function paceText(t: (k: TKey, v?: Record<string, string | number>) => st
   return p.min === p.max ? t('hif.linesPerDay1', { a: p.min }) : t('hif.linesPerDay', { a: p.min, b: p.max })
 }
 
+export function averageText(t: (k: TKey, v?: Record<string, string | number>) => string, n: number) {
+  return t('hif.average', { n })
+}
+
 const STATUS_META: Record<HifdhStatus, { tone: Tone; icon: ReactNode }> = {
   on_track: { tone: 'green', icon: <CheckCircle2 className="h-3 w-3" /> },
   ahead: { tone: 'blue', icon: <TrendingUp className="h-3 w-3" /> },
@@ -176,21 +183,10 @@ export function StatusBadge({ status }: { status: HifdhStatus }) {
   )
 }
 
-/** Bar for the juz the child is in: solid = actual, shaded band = where they should be. */
+/** How much of the juz the child is in has been memorised. */
 export function JuzBar({ progress }: { progress: Progress }) {
-  const base = (progress.position.seqJuz - 1) * 300
-  const pct = (lines: number) => Math.max(0, Math.min(100, ((lines - base) / 300) * 100))
-  const actual = progress.position.complete ? 100 : pct(progress.lines)
-  const exp = progress.expected
-  const color = progress.status === 'behind' ? SERIES.s1 : progress.status === 'ahead' ? SERIES.s4 : SERIES.s3
-  return (
-    <div className="relative h-2.5 w-full min-w-[90px] overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${Math.round(actual)}%`}>
-      {exp && (
-        <div className="absolute inset-y-0 bg-amberGold-200/80" style={{ left: `${pct(exp.min)}%`, width: `${Math.max(1.5, pct(exp.max) - pct(exp.min))}%` }} />
-      )}
-      <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${actual}%`, background: color }} />
-    </div>
-  )
+  const { juzDone, juzLen } = progress.position
+  return <LevelBar percent={juzLen ? Math.min(100, (juzDone / juzLen) * 100) : 0} state={juzDone >= juzLen - 1 ? 'done' : 'in_progress'} />
 }
 
 /** Weekday order shown to the academy: Saturday first (the week starts on Saturday). */

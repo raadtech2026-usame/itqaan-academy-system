@@ -810,7 +810,7 @@ interface EduStudent {
   id: number; fullName: string; admissionNo: string; classId: number; className: string; groupId: number | null; groupName: string | null
   hasPlan: boolean; status: Parameters<typeof StatusBadge>[0]['status']; juz: number; overallPercent: number; lines: number
   expected: { min: number; max: number } | null; gapLines: number
-  level: { name: string; percent: number; juzFrom: number; juzTo: number } | null; quota: number | null
+  level: { name: string; percent: number; juzFrom: number; juzTo: number } | null; quota: { min: number; max: number } | null
   periodLines: number; scheduledDays: number; sabaqDone: number; sabaqMissed: number; murajacaDone: number; murajacaMissed: number
   absentDays: number; examCount: number; examAvg: number | null; examBest: number | null
   subacCount: number; subacMistakes: number; subacAvg: number | null

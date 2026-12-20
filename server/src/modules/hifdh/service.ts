@@ -8,6 +8,9 @@ import {
   juzCoverage,
   positionFromCoverage,
   seqLayout,
+  nextLesson,
+  statusOfAverage,
+  type LineRange,
   type CoverageEntry,
   type LevelDuration,
   type LevelProgress,
@@ -18,7 +21,6 @@ import {
   type HifdhStatus,
   type Position,
 } from '../../../../shared/hifdh.js'
-import { surahOf } from '../../../../shared/quran.js'
 import { many, one, pool, type Queryable } from '../../db.js'
 import { addDays, todayISO, weekday } from '../../lib/dates.js'
 import { badRequest, forbidden, notFound } from '../../lib/errors.js'
@@ -57,7 +59,7 @@ export interface Progress {
   /** The child's own level / days (override the group's); null = follows the group. */
   ownLevelId: number | null
   ownDays: number[] | null
-  quota: number | null
+  quota: LineRange | null
   quotaSource: 'student' | 'group' | 'level' | 'pace'
   /** Weekdays (0 = Sunday) the child memorises on. */
   days: number[]
@@ -66,11 +68,13 @@ export interface Progress {
   baseLines: number
   startDate: string | null
   startLines: number
-  dailyTarget: number | null
+  dailyTarget: LineRange | null
   planNotes: string | null
   /** Cumulative lines memorised (start lines + new memorisation recorded). */
   lines: number
-  position: Position
+  position: Position & { juzDone: number; juzLen: number }
+  /** Average lines per counted memorisation day (null before the first one). */
+  average: number | null
   /** Today's target range for the juz the child is in (personal target collapses it). */
   pace: { min: number; max: number }
   /** Where the child should be by now. */
@@ -95,6 +99,7 @@ interface PlanRow {
   start_date: string
   start_lines: number
   daily_target: number | null
+  daily_target_max: number | null
   notes: string | null
   group_id: number | null
   level_id: number | null
@@ -108,6 +113,7 @@ interface GroupRow {
   name: string
   level_id: number | null
   daily_lines: number | null
+  daily_lines_max: number | null
   days: number[] | null
 }
 
@@ -117,6 +123,7 @@ interface LevelRow {
   juz_from: number
   juz_to: number
   daily_lines: number
+  daily_lines_max: number | null
   days: number[]
 }
 
@@ -133,14 +140,6 @@ function nthDayAfter(from: string, steps: number, newDays: readonly number[]): s
     }
   }
   return d
-}
-
-function nextPosition(last: { surahTo: number; ayahTo: number } | null): { surah: number; ayah: number } | null {
-  if (!last) return null
-  const s = surahOf(last.surahTo)
-  if (!s) return null
-  if (last.ayahTo < s.ayahs) return { surah: s.n, ayah: last.ayahTo + 1 }
-  return s.n < 114 ? { surah: s.n + 1, ayah: 1 } : null
 }
 
 /** Memorisation-day flags between two dates (inclusive) for one student. */
@@ -165,7 +164,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
 
   const [plans, sums, lasts, absences, allEntries] = await Promise.all([
     many<PlanRow>(
-      `SELECT student_id, start_date, start_lines, daily_target, notes, group_id, level_id, days, expect_from, expect_lines
+      `SELECT student_id, start_date, start_lines, daily_target, daily_target_max, notes, group_id, level_id, days, expect_from, expect_lines
          FROM student_hifdh_plans WHERE student_id = ANY($1::int[])`,
       [studentIds],
       db,
@@ -193,8 +192,8 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       [studentIds],
       db,
     ),
-    many<{ student_id: number; surah_from: number | null; ayah_from: number | null; surah_to: number | null; ayah_to: number | null; lines: number }>(
-      `SELECT student_id, surah_from, ayah_from, surah_to, ayah_to, lines
+    many<{ student_id: number; entry_date: string; surah_from: number | null; ayah_from: number | null; surah_to: number | null; ayah_to: number | null; lines: number }>(
+      `SELECT student_id, entry_date, surah_from, ayah_from, surah_to, ayah_to, lines
          FROM hifdh_entries
         WHERE student_id = ANY($1::int[]) AND kind = 'sabaq' AND result <> 'not_done'
         ORDER BY entry_date, id`,
@@ -202,18 +201,18 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       db,
     ),
   ])
-  const entriesBy = new Map<number, CoverageEntry[]>()
+  const entriesBy = new Map<number, (CoverageEntry & { date: string })[]>()
   for (const e of allEntries) {
     if (!entriesBy.has(e.student_id)) entriesBy.set(e.student_id, [])
-    entriesBy.get(e.student_id)!.push({ surahFrom: e.surah_from, ayahFrom: e.ayah_from, surahTo: e.surah_to, ayahTo: e.ayah_to, lines: e.lines })
+    entriesBy.get(e.student_id)!.push({ surahFrom: e.surah_from, ayahFrom: e.ayah_from, surahTo: e.surah_to, ayahTo: e.ayah_to, lines: e.lines, date: e.entry_date })
   }
   const layout = seqLayout(cfg.juzOrder)
 
   const groupIds = [...new Set(plans.map((p) => p.group_id).filter((x): x is number => x !== null))]
-  const groups = groupIds.length ? await many<GroupRow>('SELECT id, name, level_id, daily_lines, days FROM hifdh_groups WHERE id = ANY($1::int[])', [groupIds], db) : []
+  const groups = groupIds.length ? await many<GroupRow>('SELECT id, name, level_id, daily_lines, daily_lines_max, days FROM hifdh_groups WHERE id = ANY($1::int[])', [groupIds], db) : []
   const groupBy = new Map(groups.map((g) => [g.id, g]))
   const levelIds = [...new Set([...plans.map((p) => p.level_id), ...groups.map((g) => g.level_id)].filter((x): x is number => x !== null))]
-  const levels = levelIds.length ? await many<LevelRow>('SELECT id, name, juz_from, juz_to, daily_lines, days FROM hifdh_levels WHERE id = ANY($1::int[])', [levelIds], db) : []
+  const levels = levelIds.length ? await many<LevelRow>('SELECT id, name, juz_from, juz_to, daily_lines, daily_lines_max, days FROM hifdh_levels WHERE id = ANY($1::int[])', [levelIds], db) : []
   const levelBy = new Map(levels.map((l) => [l.id, l]))
 
   const planBy = new Map(plans.map((p) => [p.student_id, p]))
@@ -241,13 +240,15 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
     const firstJuz = levelRow ? layout.find((j) => j.juz >= Math.min(levelRow.juz_from, levelRow.juz_to) && j.juz <= Math.max(levelRow.juz_from, levelRow.juz_to))?.juz ?? null : null
     const cov = buildCoverage(cfg.juzOrder, startLines, entriesBy.get(id) ?? [], firstJuz)
     const where = positionFromCoverage(cov, cfg.juzOrder)
-    const pos = positionOf(lines, cfg.juzOrder)
-    const position = lines > 0 ? { ...pos, quranJuz: where.quranJuz, completedJuz: where.completedJuz, page: where.page, lineOnPage: where.lineOnPage } : pos
+    const position = { ...positionOf(lines, cfg.juzOrder), ...where }
     // Quota and days: the child's own setting, else the group's, else the level's, else the academy pace.
-    const override = plan?.daily_target ?? group?.daily_lines ?? levelRow?.daily_lines ?? null
+    const range = (min: number | null | undefined, max: number | null | undefined): LineRange | null => (min ? { min, max: max ?? min } : null)
+    const own = range(plan?.daily_target, plan?.daily_target_max)
+    const override = own ?? range(group?.daily_lines, group?.daily_lines_max) ?? range(levelRow?.daily_lines, levelRow?.daily_lines_max)
+    const perDay = override ? (override.min + override.max) / 2 : 0
     const quotaSource: Progress['quotaSource'] = plan?.daily_target ? 'student' : group?.daily_lines ? 'group' : levelRow ? 'level' : 'pace'
     const days = plan?.days ?? group?.days ?? levelRow?.days ?? cfg.newDays
-    const paceNow = override ? { min: override, max: override } : paceForJuz(cfg.pace, seqJuzOf(lines))
+    const paceNow = override ?? paceForJuz(cfg.pace, seqJuzOf(lines))
     let level: LevelInfo | null = null
     if (levelRow) {
       const lp = levelProgress(cov.merged, levelRow.juz_from, levelRow.juz_to, cfg.juzOrder)
@@ -257,8 +258,8 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
         name: levelRow.name,
         juzFrom: levelRow.juz_from,
         juzTo: levelRow.juz_to,
-        duration: override ? levelDuration(lp.totalLines, override, days.length) : null,
-        remaining: override ? levelDuration(lp.totalLines - lp.doneLines, override, days.length) : null,
+        duration: override ? levelDuration(lp.totalLines, perDay, days.length) : null,
+        remaining: override ? levelDuration(lp.totalLines - lp.doneLines, perDay, days.length) : null,
       }
     }
     const baseDate = plan ? plan.expect_from ?? plan.start_date : null
@@ -278,17 +279,18 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       baseLines,
       startDate: plan?.start_date ?? null,
       startLines,
-      dailyTarget: override,
+      dailyTarget: own,
       planNotes: plan?.notes ?? null,
       lines,
       position,
+      average: null,
       pace: paceNow,
       expected: null,
       status: !plan ? 'no_plan' : 'new',
       gapLines: 0,
       countedDays: 0,
       lastSabaq,
-      nextFrom: nextPosition(lastSabaq),
+      nextFrom: nextLesson(cov, cfg.juzOrder, levelRow ? { juzFrom: levelRow.juz_from, juzTo: levelRow.juz_to } : null),
       weekLines: sum?.week_lines ?? 0,
       juzCover: juzCoverage(cov.merged, cfg.juzOrder).map((x) => Math.round(x)),
       projection: null,
@@ -306,6 +308,16 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       base.status = a.status
       base.gapLines = a.gapLines
       base.countedDays = countedDays
+      if (countedDays > 0) {
+        // Only lessons since the same date the days are counted from.
+        const since = (entriesBy.get(id) ?? []).reduce((n, e) => n + (e.date >= baseDate! ? e.lines : 0), 0)
+        base.average = Math.round((since / countedDays) * 10) / 10
+        // With a range to hold the child to, the status is simply their average against it.
+        if (override && a.status !== 'complete') {
+          base.status = statusOfAverage(base.average, override)
+          base.gapLines = base.status === 'behind' ? Math.min(0, lines - expMin) : base.status === 'ahead' ? Math.max(0, lines - expMax) : 0
+        }
+      }
       if (lines < TOTAL_LINES) {
         base.projection = {
           from: nthDayAfter(today, daysToFinish(cfg.pace, lines, override, 'max'), days),

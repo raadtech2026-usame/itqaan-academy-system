@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Avatar, Card, EmptyState, ErrorState, Spinner, TableWrap, td, th } from '../ui'
-import { JuzBar, LevelBar, StatusBadge, useJuzLabel, type Progress } from '../../lib/hifdh'
+import { LevelBar, paceText, rangeText, StatusBadge, useJuzLabel, type Progress } from '../../lib/hifdh'
 import { shortDate } from '../../lib/format'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -38,11 +38,8 @@ export function Board({ classId, groupId }: { classId: string; groupId?: string 
                 <th className={th}>{t('hif.board.student')}</th>
                 <th className={th}>{t('hif.board.juz')}</th>
                 <th className={`${th} min-w-[150px]`}>{t('hg.levelProgress')}</th>
-                <th className={`${th} min-w-[150px]`}>{t('hif.progress')}</th>
-                <th className={th}>{t('hif.actual')}</th>
-                <th className={th}>{t('hif.board.expected')}</th>
-                <th className={th}>{t('hif.board.week')}</th>
-                <th className={th}>{t('hif.lastExam')}</th>
+                <th className={th}>{t('hif.board.average')}</th>
+                <th className={th}>{t('hif.board.exam')}</th>
                 <th className={th}>{t('hif.board.status')}</th>
               </tr>
             </thead>
@@ -61,7 +58,14 @@ export function Board({ classId, groupId }: { classId: string; groupId?: string 
                         </span>
                       </Link>
                     </td>
-                    <td className={td}>{isHifdh ? juzLabel(p.position.quranJuz) : '—'}</td>
+                    <td className={td}>
+                      {isHifdh ? (
+                        <>
+                          <span className="block font-semibold text-charcoal-900">{juzLabel(p.position.quranJuz)}</span>
+                          {p.lastSabaq && <span className="block text-[11px] text-slate-500">{rangeText(p.lastSabaq)}</span>}
+                        </>
+                      ) : '—'}
+                    </td>
                     <td className={td}>
                       {p.level ? (
                         <div title={p.level.name}>
@@ -70,10 +74,14 @@ export function Board({ classId, groupId }: { classId: string; groupId?: string 
                         </div>
                       ) : '—'}
                     </td>
-                    <td className={td}>{isHifdh ? <JuzBar progress={p} /> : null}</td>
-                    <td className={`${td} tabular`}>{isHifdh ? `${p.lines} (${p.position.percent}%)` : '—'}</td>
-                    <td className={`${td} tabular`}>{isHifdh && p.expected ? `${p.expected.min}–${p.expected.max}` : '—'}</td>
-                    <td className={`${td} tabular`}>{isHifdh ? p.weekLines : '—'}</td>
+                    <td className={td}>
+                      {p.average !== null ? (
+                        <>
+                          <span className="tabular block font-semibold text-charcoal-900">{t('hif.nLines', { n: p.average })}</span>
+                          <span className="block text-[11px] text-slate-500">{t('hif.target')}: {paceText(t, p.pace)}</span>
+                        </>
+                      ) : '—'}
+                    </td>
                     <td className={`${td} tabular`}>
                       {s.lastExam ? (
                         <span title={shortDate(s.lastExam.exam_date, lang)}>{s.lastExam.score}</span>

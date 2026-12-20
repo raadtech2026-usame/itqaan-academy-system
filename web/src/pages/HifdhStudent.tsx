@@ -5,7 +5,8 @@ import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Modal, Spin
 import { api, ApiError } from '../lib/api'
 import { date, shortDate, todayISO } from '../lib/format'
 import { seqOfQuranJuz } from '@shared/hifdh'
-import { DayChips, durationText, JuzBar, LevelBar, paceText, RESULT_COLORS, rangeText, StatusBadge, useDaysText, useJuzLabel, type EntryOut, type Group, type Level, type Progress, type Result } from '../lib/hifdh'
+import { RangeInput, rangeBody, rangeOk, toRangeText } from '../components/hifdh/RangeInput'
+import { averageText, DayChips, durationText, JuzBar, LevelBar, paceText, RESULT_COLORS, rangeText, StatusBadge, useDaysText, useJuzLabel, type EntryOut, type Group, type Level, type Progress, type Result } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { SERIES } from '../lib/colors'
@@ -68,7 +69,7 @@ export default function HifdhStudent() {
             </div>
             {p.hasPlan && (
               <div className="mt-1 text-xs text-slate-500">
-                {t('hg.quota')}: {p.quota ? t('hg.quotaLines', { n: p.quota }) : paceText(t, p.pace)} ({t(`hg.source.${p.quotaSource}` as never)}) · {t('hg.days')}: {daysText(p.days)}
+                {t('hg.quota')}: {paceText(t, p.pace)} ({t(`hg.source.${p.quotaSource}` as never)}) · {t('hg.days')}: {daysText(p.days)}
               </div>
             )}
           </div>
@@ -119,7 +120,7 @@ export default function HifdhStudent() {
                     <div className="font-heading text-lg font-bold text-charcoal-900">{juzLabel(pos.quranJuz)}</div>
                     <div className="tabular font-heading text-2xl font-bold text-charcoal-900">{pos.percent}%</div>
                   </div>
-                  <div className="text-sm text-slate-600">{t('hif.page', { p: pos.page, l: pos.lineOnPage })} · {t('hif.completedJuz', { n: pos.completedJuz })}</div>
+                  <div className="text-sm text-slate-600">{pos.juzDone}/{pos.juzLen} {t('hif.lines')} · {t('hif.completedJuz', { n: pos.completedJuz })}</div>
                   <JuzBar progress={p} />
                 </div>
               </Card>
@@ -131,7 +132,7 @@ export default function HifdhStudent() {
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">{t('hif.whereNow')}</div>
                   <div className="mt-1 font-heading text-2xl font-bold text-charcoal-900">{juzLabel(pos.quranJuz)}</div>
-                  <div className="text-sm text-slate-600">{t('hif.page', { p: pos.page, l: pos.lineOnPage })}</div>
+                  {p.average !== null && <div className="text-sm font-semibold text-charcoal-900">{averageText(t, p.average)}</div>}
                   {p.lastSabaq && <div className="mt-1 text-sm text-slate-600">{t('hif.lastSabaq')}: {rangeText(p.lastSabaq)}</div>}
                 </div>
                 <div>
@@ -140,8 +141,8 @@ export default function HifdhStudent() {
                   <div className="text-sm text-slate-600">
                     {t('hif.actual')}: <span className="font-semibold tabular">{p.lines}</span> · {t('hif.target')}: {paceText(t, p.pace)}
                   </div>
-                  {p.status === 'behind' && <div className="mt-1 text-sm font-medium text-red-600">{t('hif.gapBehind', { n: Math.abs(p.gapLines) })}</div>}
-                  {p.status === 'ahead' && <div className="mt-1 text-sm font-medium text-blue-600">{t('hif.gapAhead', { n: p.gapLines })}</div>}
+                  {p.status === 'behind' && p.gapLines < 0 && <div className="mt-1 text-sm font-medium text-red-600">{t('hif.gapBehind', { n: Math.abs(p.gapLines) })}</div>}
+                  {p.status === 'ahead' && p.gapLines > 0 && <div className="mt-1 text-sm font-medium text-blue-600">{t('hif.gapAhead', { n: p.gapLines })}</div>}
                 </div>
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">{t('hif.progress')}</div>
@@ -154,7 +155,6 @@ export default function HifdhStudent() {
                   )}
                 </div>
               </div>
-              <div className="mt-5"><JuzBar progress={p} /></div>
             </Card>
 
             <div className="grid gap-5 lg:grid-cols-2">
@@ -319,7 +319,7 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
   const p = detail.progress
   const [startDate, setStartDate] = useState(p.startDate ?? todayISO())
   const [startLines, setStartLines] = useState(String(p.startLines))
-  const [target, setTarget] = useState(p.dailyTarget ? String(p.dailyTarget) : '')
+  const [target, setTarget] = useState(toRangeText(p.dailyTarget?.min, p.dailyTarget?.max))
   const [notes, setNotes] = useState(p.planNotes ?? '')
   const [busy, setBusy] = useState(false)
   const groups = useApi<Group[]>('/hifdh/groups', { classId: detail.student.classId })
@@ -343,7 +343,8 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
       await api.put(`/hifdh/student/${detail.student.id}/plan`, {
         startDate,
         startLines: Number(startLines || 0),
-        dailyTarget: target ? Number(target) : null,
+        dailyTarget: rangeBody(target).min,
+        dailyTargetMax: rangeBody(target).max,
         notes: notes.trim() || null,
         groupId: groupId ? Number(groupId) : null,
         levelId: levelId ? Number(levelId) : null,
@@ -366,7 +367,7 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" form="plan-form" loading={busy}>{t('common.save')}</Button>
+          <Button type="submit" form="plan-form" loading={busy} disabled={!rangeOk(target)}>{t('common.save')}</Button>
         </>
       }
     >
@@ -402,7 +403,7 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
               {days && <button type="button" onClick={() => setDays(null)} className="mt-2 text-xs font-semibold text-burgundy-800 hover:underline">{t('hg.resetDays')}</button>}
             </Field>
             <Field label={t('hif.planTarget')} hint={t('hif.planTargetHint')}>
-              <input className="input" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+              <RangeInput value={target} onChange={setTarget} />
             </Field>
         </>
         <Field label={t('common.notes')}>

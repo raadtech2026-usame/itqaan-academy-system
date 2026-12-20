@@ -25,7 +25,7 @@ export function HifdhStudentCard({ studentId }: { studentId: number }) {
         <div className="space-y-3">
           <div>
             <div className="font-heading text-xl font-bold text-charcoal-900">{juzLabel(p.position.quranJuz)}</div>
-            <div className="text-xs text-slate-500">{t('hif.page', { p: p.position.page, l: p.position.lineOnPage })} · {p.position.percent}%</div>
+            <div className="text-xs text-slate-500">{p.position.juzDone}/{p.position.juzLen} {t('hif.lines')} · {p.position.percent}%</div>
           </div>
           <JuzBar progress={p} />
           <div className="grid grid-cols-2 gap-3 text-sm">

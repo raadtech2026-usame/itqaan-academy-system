@@ -1,9 +1,11 @@
 import { Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { levelDuration, levelLines } from '@shared/hifdh'
 import { JUZ_START_PAGE } from '@shared/mushaf'
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Modal, Spinner } from '../ui'
 import { api, ApiError } from '../../lib/api'
-import { DayChips, durationText, useDaysText, useJuzLabel, type Level } from '../../lib/hifdh'
+import { RangeInput, rangeBody, rangeOk, toRangeText } from './RangeInput'
+import { DayChips, durationText, paceText, useDaysText, useJuzLabel, type Level } from '../../lib/hifdh'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { useToast } from '../../lib/toast'
@@ -58,10 +60,10 @@ export function Levels({ canManage }: { canManage: boolean }) {
                       {l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`}
                     </div>
                   </div>
-                  <Badge tone="amber">{t('hg.quotaLines', { n: l.dailyLines })}</Badge>
+                  <Badge tone="amber">{paceText(t, { min: l.dailyLines, max: l.dailyLinesMax })}</Badge>
                 </div>
                 <div className="mt-2 space-y-0.5 text-xs text-slate-500">
-                  <div>{t('lv.total', { juz: l.juzCount, lines: l.totalLines, pages: l.totalLines / 15 })}</div>
+                  <div>{t('lv.total', { juz: l.juzCount, lines: l.totalLines, pages: pg.last - pg.first + 1 })}</div>
                   <div>{t('lv.mushaf', { a: pg.first, b: pg.last })}</div>
                   <div className="font-semibold text-charcoal-800">{durationText(t, l.duration)}</div>
                   <div>{daysText(l.days)}</div>
@@ -90,24 +92,25 @@ function LevelForm({ level, onClose, onSaved }: { level: Level | null; onClose: 
   const [name, setName] = useState(level?.name ?? '')
   const [juzFrom, setJuzFrom] = useState(level?.juzFrom ?? 30)
   const [juzTo, setJuzTo] = useState(level?.juzTo ?? 30)
-  const [daily, setDaily] = useState(String(level?.dailyLines ?? 15))
+  const [daily, setDaily] = useState(toRangeText(level?.dailyLines ?? 5, level?.dailyLinesMax ?? 7))
   const [days, setDays] = useState<number[]>(level?.days ?? [6, 0, 1, 2])
   const [busy, setBusy] = useState(false)
 
   const lo = Math.min(juzFrom, juzTo)
   const hi = Math.max(juzFrom, juzTo)
   const count = hi - lo + 1
-  const lines = count * 300
-  const quota = Number(daily) || 0
+  const lines = Math.round(levelLines(lo, hi))
+  const quota = rangeBody(daily)
+  const pg = pagesOf(lo, hi)
   const perWeek = days.length
-  const days_ = quota && perWeek ? Math.ceil(lines / quota) : 0
-  const preview = quota && perWeek ? { days: days_, weeks: Math.round((days_ / perWeek) * 10) / 10, months: Math.round((days_ / (perWeek * 4)) * 10) / 10 } : null
+  // Worked out at the middle of the range (5–7 → 6 lines a day).
+  const preview = quota.min && perWeek ? levelDuration(lines, (quota.min + (quota.max ?? quota.min)) / 2, perWeek) : null
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     try {
-      const body = { name: name.trim(), juzFrom: lo, juzTo: hi, dailyLines: quota, days }
+      const body = { name: name.trim(), juzFrom: lo, juzTo: hi, dailyLines: quota.min, dailyLinesMax: quota.max, days }
       if (level) await api.put(`/hifdh/levels/${level.id}`, body)
       else await api.post('/hifdh/levels', body)
       toast(t('lv.saved'))
@@ -128,7 +131,7 @@ function LevelForm({ level, onClose, onSaved }: { level: Level | null; onClose: 
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" form="level-form" loading={busy} disabled={!name.trim() || !quota || !days.length}>{t('common.save')}</Button>
+          <Button type="submit" form="level-form" loading={busy} disabled={!name.trim() || !quota.min || !rangeOk(daily) || !days.length}>{t('common.save')}</Button>
         </>
       }
     >
@@ -149,13 +152,13 @@ function LevelForm({ level, onClose, onSaved }: { level: Level | null; onClose: 
           </Field>
         </div>
         <Field label={t('lv.daily')} hint={t('lv.dailyHint')} required>
-          <input className="input" inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+          <RangeInput value={daily} onChange={setDaily} />
         </Field>
         <Field label={t('lv.days')}>
           <DayChips value={days} onChange={setDays} />
         </Field>
         <div className="rounded-xl bg-cream-50 p-3 text-sm text-charcoal-800">
-          <div>{t('lv.total', { juz: count, lines, pages: lines / 15 })}</div>
+          <div>{t('lv.total', { juz: count, lines, pages: pg.last - pg.first + 1 })}</div>
           {preview && <div className="mt-0.5 font-semibold">{durationText(t, preview)}</div>}
         </div>
       </form>

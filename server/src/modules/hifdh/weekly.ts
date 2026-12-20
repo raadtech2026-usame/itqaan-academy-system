@@ -83,8 +83,8 @@ async function computeWeek(studentIds: number[], start: string) {
       const subacAm = slotMark('am', marks.subacAm)
       const subacPm = slotMark('pm', marks.subacPm)
       const m = {
-        sabaq: entryMark(marks.sabaq, sabaq?.result),
-        murajaca: entryMark(marks.murajaca, murajaca?.result),
+        sabaq: entryMark('sabaq', marks.sabaq, sabaq?.result),
+        murajaca: entryMark('murajaca', marks.murajaca, murajaca?.result),
         subacAm: subacAm?.mark ?? 0,
         subacPm: subacPm?.mark ?? 0,
         total: 0,

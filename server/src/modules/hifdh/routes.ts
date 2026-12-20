@@ -1,8 +1,8 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, TOTAL_LINES } from '../../../../shared/hifdh.js'
+import { gradeLines, seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, TOTAL_LINES } from '../../../../shared/hifdh.js'
 import { validAyah } from '../../../../shared/quran.js'
-import { ayahRangeLines, juzAtLine } from '../../../../shared/mushaf.js'
+import { countLines, juzOfAyah, rangeRuns } from '../../../../shared/mushaf.js'
 import { many, one, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { diffDays, todayISO, weekday } from '../../lib/dates.js'
@@ -72,7 +72,8 @@ const rangeFields = {
 const entrySchema = z.object({
   ...rangeFields,
   lines: z.coerce.number().int().min(0).max(300).default(0),
-  result: z.enum(HIFDH_RESULTS),
+  /** Left out = graded from the lines against the child's range (lessons only). */
+  result: z.enum(HIFDH_RESULTS).optional(),
   note: optionalText(255),
   /** Quick tick (✓): done as assigned, no surah/ayah range recorded. */
   quick: z.boolean().optional(),
@@ -89,6 +90,10 @@ const sheetSchema = z.object({
         /** undefined = leave as is, null = remove, object = save. */
         sabaq: entrySchema.nullable().optional(),
         murajaca: entrySchema.nullable().optional(),
+        /** A subac taken today, recorded with the lesson. */
+        subac: z
+          .object({ slot: z.enum(['am', 'pm']), juz: z.coerce.number().int().min(1).max(30), mistakes: z.coerce.number().int().min(0).max(100) })
+          .optional(),
       }),
     )
     .min(1)
@@ -126,10 +131,22 @@ hifdhRouter.get('/sheet', async (req, res) => {
     [classId, date, ...gf.params],
   )
   const ids = students.map((s) => s.student_id as number)
-  const [entries, progress] = await Promise.all([
+  const [entries, progress, subacs] = await Promise.all([
     ids.length ? many('SELECT * FROM hifdh_entries WHERE student_id = ANY($1::int[]) AND entry_date = $2', [ids, date]) : [],
     loadProgress(ids, cfg, todayISO()),
+    ids.length
+      ? many(
+          `SELECT r.student_id, r.mistakes, se.slot, se.juz_from, se.juz_to, se.base_points
+             FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
+            WHERE r.student_id = ANY($1::int[]) AND se.session_date = $2 ORDER BY se.id DESC`,
+          [ids, date],
+        )
+      : [],
   ])
+  const subacOf = (id: number, slot: 'am' | 'pm') => {
+    const r = subacs.find((x: any) => x.student_id === id && x.slot === slot)
+    return r ? { juzFrom: r.juz_from, juzTo: r.juz_to, mistakes: r.mistakes, points: Math.max(0, r.base_points - r.mistakes), basePoints: r.base_points } : null
+  }
 
   const wd = weekday(date)
   res.json({
@@ -148,9 +165,13 @@ hifdhRouter.get('/sheet', async (req, res) => {
       scheduled: (progress.get(s.student_id)?.days ?? cfg.newDays).includes(wd),
       sabaq: mapEntry(entries.find((e: any) => e.student_id === s.student_id && e.kind === 'sabaq')),
       murajaca: mapEntry(entries.find((e: any) => e.student_id === s.student_id && e.kind === 'murajaca')),
+      subac: { am: subacOf(s.student_id, 'am'), pm: subacOf(s.student_id, 'pm') },
     })),
   })
 })
+
+/** Points a subac starts from; each mistake takes one off. */
+const SUBAC_POINTS = 5
 
 /** Checks an entry against the student's track and returns the DB values. */
 function entryValues(e: EntryInput, kind: 'sabaq' | 'murajaca', who: string) {
@@ -165,8 +186,10 @@ function entryValues(e: EntryInput, kind: 'sabaq' | 'murajaca', who: string) {
   if (!surahFrom || !ayahFrom || !surahTo || !ayahTo) throw badRequest(`${who}: choose where the lesson starts and ends`)
   if (!validAyah(surahFrom, ayahFrom) || !validAyah(surahTo, ayahTo)) throw badRequest(`${who}: that ayah does not exist in the surah`)
   if (surahFrom === surahTo && ayahTo < ayahFrom) throw badRequest(`${who}: the end comes before the start`)
-  if (kind === 'sabaq' && e.lines < 1) throw badRequest(`${who}: enter the number of lines (sadar)`)
-  return { surahFrom, ayahFrom, surahTo, ayahTo, lines: e.lines }
+  // The lines come from the mushaf itself, never from the client.
+  const lines = countLines(surahFrom, ayahFrom, surahTo, ayahTo)
+  if (kind === 'sabaq' && lines > 300) throw badRequest(`${who}: a lesson cannot be longer than 300 lines`)
+  return { surahFrom, ayahFrom, surahTo, ayahTo, lines: Math.min(300, lines) }
 }
 
 hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => {
@@ -192,9 +215,11 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
     if (!validAyah(e.surahFrom, e.ayahFrom) || !validAyah(e.surahTo, e.ayahTo)) continue
     const lo = Math.min(lv.juzFrom, lv.juzTo)
     const hi = Math.max(lv.juzFrom, lv.juzTo)
-    const a = juzAtLine(ayahRangeLines(e.surahFrom, e.ayahFrom, e.surahFrom, e.ayahFrom)[0])
-    const b = juzAtLine(ayahRangeLines(e.surahTo, e.ayahTo, e.surahTo, e.ayahTo)[0])
-    if (a < lo || b > hi || a > hi || b < lo) {
+    const juz = rangeRuns(e.surahFrom, e.ayahFrom, e.surahTo, e.ayahTo).flatMap((r) => [juzOfAyah(r.surah, r.from), juzOfAyah(r.surah, r.to)])
+    if (!juz.length) continue
+    const a = Math.min(...juz)
+    const b = Math.max(...juz)
+    if (a < lo || b > hi) {
       const name = by.get(r.studentId)?.full_name ?? ''
       throw badRequest(`${name}: this lesson is in juz ${a === b ? a : `${a}–${b}`}, but the level "${lv.name}" is juz ${lo === hi ? lo : `${lo}–${hi}`}. Change the child's level first, or choose a surah inside the level.`)
     }
@@ -212,6 +237,8 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
           continue
         }
         const v = entryValues(e, kind, st.full_name)
+        const result = e.result ?? (kind === 'sabaq' ? gradeLines(v.lines, levelOf.get(r.studentId)!.pace) : null)
+        if (!result) throw badRequest(`${st.full_name}: choose how the revision went`)
         if (!st.has_plan) {
           // Every child in a Qur'an class memorises: the plan starts with the first entry.
           await c.query('INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, updated_by) VALUES ($1,$2,0,$3) ON CONFLICT DO NOTHING', [r.studentId, d.date, req.user!.id])
@@ -224,8 +251,33 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
              surah_from = EXCLUDED.surah_from, ayah_from = EXCLUDED.ayah_from, surah_to = EXCLUDED.surah_to,
              ayah_to = EXCLUDED.ayah_to, lines = EXCLUDED.lines,
              result = EXCLUDED.result, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, updated_at = now()`,
-          [r.studentId, d.date, kind, v.surahFrom, v.ayahFrom, v.surahTo, v.ayahTo, v.lines, e.result, e.note, req.user!.id],
+          [r.studentId, d.date, kind, v.surahFrom, v.ayahFrom, v.surahTo, v.ayahTo, v.lines, result, e.note, req.user!.id],
         )
+        saved++
+      }
+      if (r.subac) {
+        const { slot, juz, mistakes } = r.subac
+        const done = await one(
+          `SELECT 1 FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
+            WHERE r.student_id = $1 AND se.session_date = $2 AND se.slot = $3`,
+          [r.studentId, d.date, slot],
+          c,
+        )
+        if (done) throw badRequest(`${st.full_name}: this subac is already recorded`)
+        // Children tested on the same juz in the same slot share one session, so they are ranked together.
+        const session =
+          (await one<{ id: number }>(
+            `SELECT id FROM hifdh_subac_sessions
+              WHERE class_id = $1 AND session_date = $2 AND slot = $3 AND juz_from = $4 AND juz_to = $4 AND group_id IS NULL AND base_points = $5 ORDER BY id LIMIT 1`,
+            [d.classId, d.date, slot, juz, SUBAC_POINTS],
+            c,
+          )) ??
+          (await one<{ id: number }>(
+            'INSERT INTO hifdh_subac_sessions (class_id, session_date, juz_from, juz_to, base_points, slot, created_by) VALUES ($1,$2,$4,$4,$5,$3,$6) RETURNING id',
+            [d.classId, d.date, slot, juz, SUBAC_POINTS, req.user!.id],
+            c,
+          ))
+        await c.query('INSERT INTO hifdh_subac_results (session_id, student_id, mistakes) VALUES ($1,$2,$3)', [session!.id, r.studentId, mistakes])
         saved++
       }
     }
@@ -388,6 +440,7 @@ const planSchema = z.object({
   startDate: isoDate,
   startLines: z.coerce.number().int().min(0).max(TOTAL_LINES).default(0),
   dailyTarget: z.coerce.number().int().min(1).max(300).nullable().optional().transform((v) => v ?? null),
+  dailyTargetMax: z.coerce.number().int().min(1).max(300).nullable().optional().transform((v) => v ?? null),
   notes: optionalText(500),
   groupId: z.coerce.number().int().positive().nullable().optional(),
   levelId: z.coerce.number().int().positive().nullable().optional(),
@@ -399,6 +452,7 @@ hifdhRouter.put('/student/:id/plan', requirePermission('hifdh.write'), async (re
   const s = await studentWithAccess(req.user!, id)
   const d = planSchema.parse(req.body)
   if (d.startDate > todayISO()) throw badRequest('The start date cannot be in the future')
+  if (d.dailyTarget && d.dailyTargetMax && d.dailyTargetMax < d.dailyTarget) throw badRequest('The most lines must not be below the least')
   if (d.groupId) {
     const g = await one<{ class_id: number }>('SELECT class_id FROM hifdh_groups WHERE id = $1', [d.groupId])
     if (!g || g.class_id !== s.class_id) throw badRequest('That group belongs to another class')
@@ -407,14 +461,14 @@ hifdhRouter.put('/student/:id/plan', requirePermission('hifdh.write'), async (re
   const prev = await one<{ level_id: number | null; group_id: number | null }>('SELECT level_id, group_id FROM student_hifdh_plans WHERE student_id = $1', [id])
   await tx(async (c) => {
     await c.query(
-      `INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, daily_target, notes, group_id, level_id, days, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      `INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, daily_target, notes, group_id, level_id, days, updated_by, daily_target_max)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT (student_id) DO UPDATE SET start_date = EXCLUDED.start_date,
-         start_lines = EXCLUDED.start_lines, daily_target = EXCLUDED.daily_target, notes = EXCLUDED.notes,
+         start_lines = EXCLUDED.start_lines, daily_target = EXCLUDED.daily_target, daily_target_max = EXCLUDED.daily_target_max, notes = EXCLUDED.notes,
          group_id = EXCLUDED.group_id, level_id = EXCLUDED.level_id, days = EXCLUDED.days,
          expect_from = NULL, expect_lines = NULL,
          updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [id, d.startDate, d.startLines, d.dailyTarget, d.notes, d.groupId ?? null, d.levelId ?? null, d.days ?? null, req.user!.id],
+      [id, d.startDate, d.startLines, d.dailyTarget, d.notes, d.groupId ?? null, d.levelId ?? null, d.days ?? null, req.user!.id, d.dailyTarget ? d.dailyTargetMax : null],
     )
     if ((prev?.level_id ?? null) !== (d.levelId ?? null) || (prev?.group_id ?? null) !== (d.groupId ?? null)) {
       await logLevel(c, id, d.levelId ?? null, d.groupId ?? null, d.startLines)

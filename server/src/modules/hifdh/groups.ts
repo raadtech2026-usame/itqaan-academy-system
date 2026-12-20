@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { levelDuration, LINES_PER_JUZ } from '../../../../shared/hifdh.js'
+import { levelDuration, levelLines } from '../../../../shared/hifdh.js'
 import { many, one, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { todayISO } from '../../lib/dates.js'
@@ -26,25 +26,28 @@ const levelSchema = z
     juzFrom: z.coerce.number().int().min(1).max(30),
     juzTo: z.coerce.number().int().min(1).max(30),
     dailyLines: z.coerce.number().int().min(1).max(300),
+    dailyLinesMax: z.coerce.number().int().min(1).max(300).nullable().optional(),
     days: daysField,
     notes: optionalText(255),
   })
   .refine((d) => d.juzFrom <= d.juzTo, { message: 'The first juz must not come after the last', path: ['juzTo'] })
+  .refine((d) => !d.dailyLinesMax || d.dailyLinesMax >= d.dailyLines, { message: 'The most lines must not be below the least', path: ['dailyLinesMax'] })
 
 const mapLevel = (l: any) => {
   const juzCount = l.juz_to - l.juz_from + 1
-  const totalLines = juzCount * LINES_PER_JUZ
+  const totalLines = Math.round(levelLines(l.juz_from, l.juz_to))
   return {
     id: l.id,
     name: l.name,
     juzFrom: l.juz_from,
     juzTo: l.juz_to,
     dailyLines: l.daily_lines,
+    dailyLinesMax: l.daily_lines_max ?? l.daily_lines,
     days: l.days,
     notes: l.notes,
     juzCount,
     totalLines,
-    duration: levelDuration(totalLines, l.daily_lines, l.days.length),
+    duration: levelDuration(totalLines, (l.daily_lines + (l.daily_lines_max ?? l.daily_lines)) / 2, l.days.length),
     groups: l.groups ?? 0,
     students: l.students ?? 0,
   }
@@ -63,9 +66,9 @@ groupsRouter.get('/levels', async (_req, res) => {
 groupsRouter.post('/levels', requirePermission('settings.manage'), async (req, res) => {
   const d = levelSchema.parse(req.body)
   const row = await one(
-    `INSERT INTO hifdh_levels (name, juz_from, juz_to, daily_lines, days, notes, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT max(sort_order) + 1 FROM hifdh_levels), 0)) RETURNING *`,
-    [d.name, d.juzFrom, d.juzTo, d.dailyLines, uniqueDays(d.days), d.notes],
+    `INSERT INTO hifdh_levels (name, juz_from, juz_to, daily_lines, days, notes, daily_lines_max, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT max(sort_order) + 1 FROM hifdh_levels), 0)) RETURNING *`,
+    [d.name, d.juzFrom, d.juzTo, d.dailyLines, uniqueDays(d.days), d.notes, d.dailyLinesMax ?? null],
   )
   await logActivity({ userId: req.user!.id, action: 'hifdh.level.create', entity: 'hifdh_level', entityId: row.id, summary: `Hifdh level ${d.name}` })
   res.status(201).json(mapLevel(row))
@@ -75,8 +78,8 @@ groupsRouter.put('/levels/:id', requirePermission('settings.manage'), async (req
   const id = parseId(req.params.id)
   const d = levelSchema.parse(req.body)
   const row = await one(
-    `UPDATE hifdh_levels SET name=$2, juz_from=$3, juz_to=$4, daily_lines=$5, days=$6, notes=$7, updated_at=now() WHERE id=$1 RETURNING *`,
-    [id, d.name, d.juzFrom, d.juzTo, d.dailyLines, uniqueDays(d.days), d.notes],
+    `UPDATE hifdh_levels SET name=$2, juz_from=$3, juz_to=$4, daily_lines=$5, days=$6, notes=$7, daily_lines_max=$8, updated_at=now() WHERE id=$1 RETURNING *`,
+    [id, d.name, d.juzFrom, d.juzTo, d.dailyLines, uniqueDays(d.days), d.notes, d.dailyLinesMax ?? null],
   )
   if (!row) throw notFound('Level')
   await logActivity({ userId: req.user!.id, action: 'hifdh.level.update', entity: 'hifdh_level', entityId: id, summary: `Hifdh level ${d.name}` })
@@ -93,10 +96,17 @@ groupsRouter.delete('/levels/:id', requirePermission('settings.manage'), async (
 
 // ───────────────────────── Groups (class teacher or admin) ─────────────────────────
 
+const groupMax = (d: { dailyLines?: number | null; dailyLinesMax?: number | null }) => {
+  if (!d.dailyLines) return null
+  if (d.dailyLinesMax && d.dailyLinesMax < d.dailyLines) throw badRequest('The most lines must not be below the least')
+  return d.dailyLinesMax ?? null
+}
+
 const groupSchema = z.object({
   name: z.string().trim().min(1).max(80),
   levelId: z.coerce.number().int().positive().nullable().optional(),
   dailyLines: z.coerce.number().int().min(1).max(300).nullable().optional(),
+  dailyLinesMax: z.coerce.number().int().min(1).max(300).nullable().optional(),
   days: daysField.nullable().optional(),
 })
 
@@ -128,7 +138,7 @@ groupsRouter.get('/groups', async (req, res) => {
   await assertHifdhClass(classId)
   const cfg = await getSetting('hifdh')
   const groups = await many(
-    `SELECT g.*, l.name AS level_name, l.juz_from, l.juz_to, l.daily_lines AS level_lines, l.days AS level_days
+    `SELECT g.*, l.name AS level_name, l.juz_from, l.juz_to, l.daily_lines AS level_lines, l.daily_lines_max AS level_lines_max, l.days AS level_days
        FROM hifdh_groups g LEFT JOIN hifdh_levels l ON l.id = g.level_id
       WHERE g.class_id = $1 ORDER BY g.name`,
     [classId],
@@ -143,7 +153,11 @@ groupsRouter.get('/groups', async (req, res) => {
     groups.map((g) => {
       const mine = members.filter((m) => m.group_id === g.id).map((m) => progress.get(m.student_id)!).filter(Boolean)
       const count = (s: string) => mine.filter((p) => p.status === s).length
-      const quota = g.daily_lines ?? g.level_lines ?? null
+      const quota = g.daily_lines
+        ? { min: g.daily_lines, max: g.daily_lines_max ?? g.daily_lines }
+        : g.level_lines
+          ? { min: g.level_lines, max: g.level_lines_max ?? g.level_lines }
+          : null
       const days: number[] = g.days ?? g.level_days ?? cfg.newDays
       const lvlPct = mine.length ? Math.round(mine.reduce((a, p) => a + (p.level?.percent ?? 0), 0) / mine.length) : 0
       return {
@@ -153,6 +167,7 @@ groupsRouter.get('/groups', async (req, res) => {
         levelId: g.level_id,
         level: g.level_id ? { id: g.level_id, name: g.level_name, juzFrom: g.juz_from, juzTo: g.juz_to } : null,
         dailyLines: g.daily_lines,
+        dailyLinesMax: g.daily_lines ? g.daily_lines_max ?? g.daily_lines : null,
         days: g.days,
         quota,
         effectiveDays: days,
@@ -173,8 +188,8 @@ groupsRouter.post('/groups', requirePermission('hifdh.write'), async (req, res) 
   if (d.levelId && !(await one('SELECT 1 FROM hifdh_levels WHERE id = $1', [d.levelId]))) throw badRequest('That level does not exist')
   if (await one('SELECT 1 FROM hifdh_groups WHERE class_id = $1 AND lower(name) = lower($2)', [d.classId, d.name])) throw badRequest('This class already has a group with that name')
   const row = await one(
-    'INSERT INTO hifdh_groups (class_id, name, level_id, daily_lines, days, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
-    [d.classId, d.name, d.levelId ?? null, d.dailyLines ?? null, d.days ? uniqueDays(d.days) : null, req.user!.id],
+    'INSERT INTO hifdh_groups (class_id, name, level_id, daily_lines, days, created_by, daily_lines_max) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+    [d.classId, d.name, d.levelId ?? null, d.dailyLines ?? null, d.days ? uniqueDays(d.days) : null, req.user!.id, groupMax(d)],
   )
   await logActivity({ userId: req.user!.id, action: 'hifdh.group.create', entity: 'hifdh_group', entityId: row.id, summary: `Hifdh group ${d.name}` })
   res.status(201).json({ id: row.id })
@@ -188,8 +203,8 @@ groupsRouter.put('/groups/:id', requirePermission('hifdh.write'), async (req, re
   if (await one('SELECT 1 FROM hifdh_groups WHERE class_id = $1 AND lower(name) = lower($2) AND id <> $3', [g.class_id, d.name, id])) throw badRequest('This class already has a group with that name')
   const today = todayISO()
   await tx(async (c) => {
-    await c.query('UPDATE hifdh_groups SET name=$2, level_id=$3, daily_lines=$4, days=$5, updated_at=now() WHERE id=$1', [
-      id, d.name, d.levelId ?? null, d.dailyLines ?? null, d.days ? uniqueDays(d.days) : null,
+    await c.query('UPDATE hifdh_groups SET name=$2, level_id=$3, daily_lines=$4, days=$5, daily_lines_max=$6, updated_at=now() WHERE id=$1', [
+      id, d.name, d.levelId ?? null, d.dailyLines ?? null, d.days ? uniqueDays(d.days) : null, groupMax(d),
     ])
     const members = await many<{ student_id: number; level_id: number | null }>('SELECT student_id, level_id FROM student_hifdh_plans WHERE group_id = $1', [id], c)
     // The group's level/quota/days changed: members are measured from today on.

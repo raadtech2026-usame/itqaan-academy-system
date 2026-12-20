@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   assess,
+  gradeLines,
+  nextLesson,
+  seqRuns,
+  statusOfAverage,
+  surahChoices,
   buildCoverage,
   juzCoverage,
   positionFromCoverage,
@@ -22,7 +27,7 @@ import {
   seqOfQuranJuz,
   TOTAL_LINES,
 } from '../../shared/hifdh.js'
-import { JUZ_START_PAGE, juzLines, juzSpan, lineInfo, lineOf, MUSHAF_LINES, MUSHAF_PAGES } from '../../shared/mushaf.js'
+import { countLines, exactLines, JUZ_START_PAGE, juzLines, juzOfAyah, juzSpan, MUSHAF_LINES, MUSHAF_PAGES } from '../../shared/mushaf.js'
 import { SURAHS, TOTAL_AYAHS, validAyah } from '../../shared/quran.js'
 import { scheduleProblem } from '../../shared/schedule.js'
 
@@ -64,11 +69,11 @@ describe('positions', () => {
     expect(quranJuzOf(2, 'amma_first')).toBe(1)
     expect(quranJuzOf(30, 'desc')).toBe(1)
   })
-  it('locates page and line', () => {
+  it('locates the juz', () => {
     const p = positionOf(0, 'desc')
-    expect(p).toMatchObject({ seqJuz: 1, quranJuz: 30, page: 1, lineOnPage: 1, completedJuz: 0 })
-    expect(positionOf(300, 'desc')).toMatchObject({ seqJuz: 2, quranJuz: 29, page: 1 })
-    expect(positionOf(317, 'desc')).toMatchObject({ page: 2, lineOnPage: 3 })
+    expect(p).toMatchObject({ seqJuz: 1, quranJuz: 30, completedJuz: 0 })
+    expect(positionOf(300, 'desc')).toMatchObject({ seqJuz: 2, quranJuz: 29 })
+    expect(positionOf(317, 'desc')).toMatchObject({ seqJuz: 2 })
     expect(positionOf(TOTAL_LINES, 'desc').complete).toBe(true)
   })
 })
@@ -85,7 +90,7 @@ describe('expected progress', () => {
     expect(s.min).toEqual([3, 3, 6])
   })
   it('a personal target collapses the band', () => {
-    const s = expectedSeries(DEFAULT_PACE, 0, [true, true], 6)
+    const s = expectedSeries(DEFAULT_PACE, 0, [true, true], { min: 6, max: 6 })
     expect(s.min).toEqual(s.max)
     expect(s.min.at(-1)).toBe(12)
   })
@@ -158,22 +163,82 @@ describe('mushaf madiina layout', () => {
       sum += b - a
     }
     expect(sum).toBe(MUSHAF_LINES)
-    expect(juzLines(30)[1]).toBe(9060)
+    expect(MUSHAF_LINES).toBeCloseTo(8817, 0)
   })
-  it('finds the page, line and juz of a line', () => {
-    expect(lineInfo(0)).toMatchObject({ page: 1, lineOnPage: 1, juz: 1, surah: 1, ayah: 1 })
-    expect(lineInfo((582 - 1) * 15)).toMatchObject({ page: 582, juz: 30, surah: 78, ayah: 1 })
-    expect(juzSpan(4, 6)).toEqual([lineOf(JUZ_START_PAGE[3]), lineOf(JUZ_START_PAGE[6])])
+  it('knows the juz of an ayah, also where a juz starts mid-surah', () => {
+    expect(juzOfAyah(78, 1)).toBe(30)
+    expect(juzOfAyah(77, 50)).toBe(29)
+    expect(juzOfAyah(2, 141)).toBe(1)
+    expect(juzOfAyah(2, 142)).toBe(2)
+    expect(juzSpan(4, 6)).toEqual([juzLines(4)[0], juzLines(6)[1]])
   })
+  it('counts the real lines of a lesson', () => {
+    expect(countLines(1, 1, 1, 7)).toBe(7)
+    expect(exactLines(2, 282, 2, 282)).toBeCloseTo(15, 1) // a whole page
+    expect(countLines(78, 1, 78, 30)).toBe(13)
+    expect(countLines(112, 1, 112, 4)).toBe(2)
+  })
+  it('lets a lesson run upwards over surahs (An-Naas → Al-Falaq)', () => {
+    expect(countLines(114, 1, 113, 5)).toBe(7)
+    expect(exactLines(114, 1, 113, 5)).toBeCloseTo(exactLines(113, 1, 114, 6), 5)
+    expect(exactLines(86, 10, 86, 2)).toBe(0)
+  })
+})
+
+describe('memorisation order and the next lesson', () => {
+  const e = (surahFrom: number, ayahFrom: number, surahTo: number, ayahTo: number) => ({ surahFrom, ayahFrom, surahTo, ayahTo, lines: 5 })
+  const amma = { juzFrom: 30, juzTo: 30 }
+  it('covers every ayah once, An-Naas first', () => {
+    for (const order of ['desc', 'amma_first'] as const) {
+      expect(seqRuns(order).reduce((n, r) => n + r.to - r.from + 1, 0)).toBe(6236)
+      expect(seqRuns(order)[0]).toMatchObject({ surah: 114, from: 1 })
+      expect(seqRuns(order)[36]).toMatchObject({ surah: 78 })
+    }
+    expect(seqRuns('amma_first')[37]).toMatchObject({ surah: 1, from: 1 })
+  })
+  it('starts juz Camma at An-Naas and goes up surah by surah', () => {
+    expect(nextLesson(buildCoverage('desc', 0, [], 30), 'desc', amma)).toEqual({ surah: 114, ayah: 1 })
+    expect(nextLesson(buildCoverage('desc', 0, [e(114, 1, 113, 5)], 30), 'desc', amma)).toEqual({ surah: 112, ayah: 1 })
+    expect(nextLesson(buildCoverage('desc', 0, [e(86, 2, 86, 15)], 30), 'desc', amma)).toEqual({ surah: 86, ayah: 16 })
+    expect(nextLesson(buildCoverage('desc', 0, [e(86, 2, 86, 17)], 30), 'desc', amma)).toEqual({ surah: 85, ayah: 1 })
+  })
+  it('comes back to the level when the last lesson was outside it', () => {
+    expect(nextLesson(buildCoverage('desc', 0, [e(71, 20, 71, 28)], 30), 'desc', amma)).toEqual({ surah: 114, ayah: 1 })
+    expect(nextLesson(buildCoverage('desc', 0, [e(114, 1, 78, 40)], 30), 'desc', amma)).toBeNull()
+  })
+  it('a whole level recited = 100%', () => {
+    const cov = buildCoverage('desc', 0, [e(114, 1, 78, 40)], 30)
+    expect(levelProgress(cov.merged, 30, 30, 'desc')).toMatchObject({ percent: 100, state: 'done' })
+    expect(positionFromCoverage(cov, 'desc')).toMatchObject({ quranJuz: 30, completedJuz: 1 })
+  })
+  it('"300 lines already memorised" is exactly one juz', () => {
+    const cov = buildCoverage('desc', 300, [], null)
+    expect(levelProgress(cov.merged, 30, 30, 'desc').state).toBe('done')
+    expect(levelProgress(cov.merged, 29, 29, 'desc').doneLines).toBe(0)
+  })
+  it('a child who has not begun a juz 29 level is shown in juz 29', () => {
+    expect(positionFromCoverage(buildCoverage('desc', 0, [], 29), 'desc').quranJuz).toBe(29)
+  })
+  it('offers only the surahs of the level, in order', () => {
+    expect(surahChoices('desc', amma).map((r) => r.surah)).toEqual(Array.from({ length: 37 }, (_, i) => 114 - i))
+    expect(surahChoices('desc', { juzFrom: 1, juzTo: 1 })).toEqual([{ surah: 2, from: 1, to: 141 }, { surah: 1, from: 1, to: 7 }])
+  })
+})
+
+describe('automatic grade (5–7 lines)', () => {
+  const r = { min: 5, max: 7 }
+  it('grades a lesson by its lines', () => expect([0, 4, 5, 7, 8].map((n) => gradeLines(n, r))).toEqual(['not_done', 'weak', 'good', 'good', 'excellent']))
+  it('grades the average by the same rule', () => expect([3.2, 4.6, 6.2, 7.4, 7.5].map((n) => statusOfAverage(n, r))).toEqual(['behind', 'on_track', 'on_track', 'on_track', 'ahead']))
 })
 
 describe('marks and the weekly card', () => {
   it('turns a result into marks', () => {
-    expect(entryMark(10, 'excellent')).toBe(10)
-    expect(entryMark(10, 'good')).toBe(8)
-    expect(entryMark(5, 'weak')).toBe(2.5)
-    expect(entryMark(10, 'not_done')).toBe(0)
-    expect(entryMark(10, null)).toBe(0)
+    expect(entryMark('sabaq', 10, 'excellent')).toBe(10)
+    expect(entryMark('sabaq', 10, 'good')).toBe(10) // inside the range = everything
+    expect(entryMark('murajaca', 5, 'good')).toBe(4)
+    expect(entryMark('murajaca', 5, 'weak')).toBe(2.5)
+    expect(entryMark('sabaq', 10, 'not_done')).toBe(0)
+    expect(entryMark('sabaq', 10, null)).toBe(0)
   })
   it('takes a mark off for each subac mistake', () => {
     expect(subacMark(5, 5, 0)).toBe(5)
