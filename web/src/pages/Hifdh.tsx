@@ -131,7 +131,7 @@ export default function Hifdh() {
           {tab === 'groups' && classId && <Groups classId={classId} canWrite={can('hifdh.write')} />}
           {tab === 'board' && classId && <Board classId={classId} groupId={groupId} />}
           {tab === 'week' && classId && <Weekly classId={classId} groupId={groupId} />}
-          {tab === 'subac' && classId && <Subac classId={classId} groupId={groupId} canWrite={can('hifdh.write')} />}
+          {tab === 'subac' && classId && <Subac classId={classId} groupId={groupId} juzOrder={config.data.juzOrder} canWrite={can('hifdh.write')} />}
           {tab === 'exams' && classId && <Exams classId={classId} config={config.data} canWrite={can('hifdh.write')} />}
         </>
       )}

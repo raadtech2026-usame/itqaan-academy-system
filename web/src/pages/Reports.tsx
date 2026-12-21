@@ -5,7 +5,7 @@ import { Alert, Badge, Card, EmptyState, ErrorState, Segmented, Spinner, TableWr
 import { useAuth } from '../lib/auth'
 import { STATUS_COLORS } from '../lib/colors'
 import { ageFrom, date, money, todayISO } from '../lib/format'
-import { StatusBadge, type Group } from '../lib/hifdh'
+import { StatusBadge, subacRangeText, type Group } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import { useT, type TKey } from '../lib/i18n'
 import { PdfReport } from '../lib/pdf'
@@ -133,19 +133,20 @@ const rateColor = (rate: number | null) => (rate === null ? 'text-slate-400' : r
 export default function Reports() {
   const { t, lang } = useT()
   const { can } = useAuth()
-  const admin = can('fees.read')
+  // Each report shows only to those who may open it (the server checks the same).
+  const money = can('reports.read') && can('fees.read')
   const tabs: { key: Tab; label: TKey; show: boolean }[] = [
-    { key: 'overview', label: 'reports.overview', show: admin },
-    { key: 'attendance', label: 'reports.attendance', show: true },
+    { key: 'overview', label: 'reports.overview', show: money },
+    { key: 'attendance', label: 'reports.attendance', show: can('attendance.read') },
     { key: 'education', label: 'reports.education', show: can('hifdh.read') },
-    { key: 'payments', label: 'reports.payments', show: admin },
-    { key: 'balances', label: 'reports.balances', show: admin },
-    { key: 'roster', label: 'reports.roster', show: true },
-    { key: 'health', label: 'reports.health', show: true },
-    { key: 'profit', label: 'reports.profit', show: can('expenses.read') },
+    { key: 'payments', label: 'reports.payments', show: money },
+    { key: 'balances', label: 'reports.balances', show: money },
+    { key: 'roster', label: 'reports.roster', show: can('students.read') },
+    { key: 'health', label: 'reports.health', show: can('students.read') },
+    { key: 'profit', label: 'reports.profit', show: can('reports.read') && can('expenses.read') },
   ]
   const visible = tabs.filter((x) => x.show)
-  const [tab, setTab] = useState<Tab>(visible[0].key)
+  const [tab, setTab] = useState<Tab | null>(visible[0]?.key ?? null)
   const today = todayISO()
   const [f, setF] = useState<Filters>({ from: `${today.slice(0, 7)}-01`, to: today, classId: '' })
   const classes = useApi<{ id: number; name: string }[]>('/classes')
@@ -166,7 +167,8 @@ export default function Reports() {
           </div>
         </div>
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={visible.map((x) => ({ value: x.key, label: t(x.label) }))} />
+      {!visible.length && <Card><EmptyState title={t('perm.noReports')} /></Card>}
+      {visible.length > 0 && <Tabs value={tab!} onChange={setTab} tabs={visible.map((x) => ({ value: x.key, label: t(x.label) }))} />}
       {tab === 'overview' && <OverviewReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
       {tab === 'attendance' && <AttendanceReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
       {tab === 'education' && <EducationReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
@@ -816,7 +818,7 @@ interface EduStudent {
   subacCount: number; subacMistakes: number; subacAvg: number | null
 }
 interface EduSubac {
-  sessionId: number; date: string; juzFrom: number; juzTo: number; className: string; groupName: string | null
+  sessionId: number; date: string; juzFrom: number; juzTo: number; surahFrom: number | null; surahTo: number | null; className: string; groupName: string | null
   studentId: number; fullName: string; mistakes: number; points: number; rank: number; participants: number
 }
 type EduView = 'summary' | 'students' | 'subac'
@@ -889,8 +891,8 @@ function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeT
     s.hasPlan ? `${s.lines}${s.expected ? ` / ${s.expected.min}-${s.expected.max}` : ''}` : '—', t(`hif.status.${s.status}` as TKey), s.periodLines,
     `${s.sabaqDone} / ${s.sabaqMissed}`, `${s.murajacaDone} / ${s.murajacaMissed}`, s.absentDays, s.examAvg ?? '—', s.subacCount ? `${s.subacCount} · ${s.subacAvg}` : '—',
   ])
-  const subHead = [t('common.date'), t('common.class'), t('er.group'), t('er.col.juzRange'), t('nav.students'), t('er.col.mistakes'), t('er.col.points'), t('er.col.rank')]
-  const subBody = subac.map((r) => [date(r.date, 'so'), r.className, r.groupName ?? '—', juzRange(r.juzFrom, r.juzTo), r.fullName, r.mistakes, r.points, `${r.rank}/${r.participants}`])
+  const subHead = [t('common.date'), t('common.class'), t('er.group'), t('er.col.subacRange'), t('nav.students'), t('er.col.mistakes'), t('er.col.points'), t('er.col.rank')]
+  const subBody = subac.map((r) => [date(r.date, 'so'), r.className, r.groupName ?? '—', r.surahFrom && r.surahTo ? subacRangeText(r, String) : juzRange(r.juzFrom, r.juzTo), r.fullName, r.mistakes, r.points, `${r.rank}/${r.participants}`])
 
   const subStudents = students.filter((s) => s.subacCount > 0)
   const leaders = [...subStudents].sort((a, b) => (a.subacAvg! - b.subacAvg!) || a.fullName.localeCompare(b.fullName)).slice(0, 5)

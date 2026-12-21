@@ -46,7 +46,7 @@ scheduleRouter.get('/class/:classId', async (req, res) => {
   )
   res.json({
     class: cls,
-    canEdit: can(req.user!.role, 'schedule.write'),
+    canEdit: can(req.user!, 'schedule.write'),
     slots: rows.map((r) => ({
       id: r.id,
       startTime: r.start_time,

@@ -60,7 +60,7 @@ const SECTIONS: Section[] = [
       ['Juz Camma wuxuu ka bilaabmaa An-Naas oo kor ayuu u socdaa. Haddii casharku laba suuradood yahay, "Ilaa" ka dooro suuradda xigta, tusaale An-Naas 1 ilaa Al-Falaq 5.', 'Juz Camma starts at An-Naas and goes up. If a lesson covers two surahs, pick the next surah under "To", e.g. An-Naas 1 to Al-Falaq 5.'],
       ['Sadarka iyo natiijada nidaamka ayaa xisaabiya. Tusaale mustawe 5–7 sadar ah: ka yar 5 = Daciif, 5–7 = Fiican, ka badan 7 = Aad u fiican. Haddii ardaygu sadar badan si liidata u akhriyo, natiijada waad beddeli kartaa adigoo taabanaya mid kale.', 'The system works out the lines and the grade. Example for a level of 5–7 lines: below 5 = Weak, 5–7 = Good, above 7 = Excellent. If a child did many lines but recited them poorly, tap another grade to change it.'],
       ['Muraajaco: dooro suuradda iyo aayadaha (ikhtiyaari), kadibna natiijada adigu dooro.', 'Revision: choose the surah and ayahs (optional), then choose the grade yourself.'],
-      ['Subac: taabo "Geli subac", kadibna + gef kasta. Haddii subac-ka maalintaas hore loo qoray, natiijadiisa ayaa muuqata, mar labaadna laguma weydiinayo.', 'Subac: press "Enter subac", then + for every mistake. If today\'s subac was already recorded, its result is shown and you are not asked again.'],
+      ['Subac: dooro suuradda laga bilaabay iyo suuradda lagu dhammeeyay (tusaale An-Naas → Al-Fiil), taabo "Geli subac", kadibna + gef kasta. Haddii subac-ka maalintaas hore loo qoray, natiijadiisa ayaa muuqata, mar labaadna laguma weydiinayo.', 'Subac: choose the surah it starts from and the surah it ends with (e.g. An-Naas → Al-Fiil), press "Enter subac", then + for every mistake. If today\'s subac was already recorded, its result is shown and you are not asked again.'],
       ['Ardaygii aan casharka sameyn: taabo "Ma sameyn". Ugu dambeyn taabo "Kaydi xifdinta" hal mar; fasalka oo dhan ayaa la kaydiyaa.', 'If a child did not do the lesson press "Not done". Finally press "Save hifdh" once; the whole class is saved.'],
     ],
     tip: [
@@ -136,10 +136,10 @@ const SECTIONS: Section[] = [
     role: 'teacher',
     icon: Mic,
     title: ['7. Subac', '7. Subac'],
-    intro: ['Subac waa marka juz la geliyo oo ardayda isku xigaan, mid walba aayad qaato. Gef kasta waxaa laga jaraa hal dhibic.', 'Subac is when a juz is recited and the children take turns, one ayah each. Every mistake costs a point.'],
+    intro: ['Subac waa marka suurado (laga bilaabo suurad ilaa suurad) la geliyo oo ardayda isku xigaan, mid walba aayad qaato. Gef kasta waxaa laga jaraa hal dhibic.', 'Subac is when a stretch of surahs (from one surah to another) is recited and the children take turns, one ayah each. Every mistake costs a point.'],
     to: '/hifdh?tab=subac',
     steps: [
-      ['Xifdinta → "Natiijooyinka" → "Subac" → "Subac cusub" (marka koox dhan hal mar la tijaabinayo). Dooro taariikhda iyo juz-ka (ama juz ilaa juz).', 'Hifdh → "Results" → "Subac" → "New subac" (to test a whole group at once). Choose the date and the juz (or a range of juz).'],
+      ['Xifdinta → "Natiijooyinka" → "Subac" → "Subac cusub" (marka koox dhan hal mar la tijaabinayo). Dooro taariikhda, suuradda laga bilaabay iyo suuradda lagu dhammeeyay.', 'Hifdh → "Results" → "Subac" → "New subac" (to test a whole group at once). Choose the date, the first surah and the last surah.'],
       ['Dooro ardayda subaca gelaya: fasalka oo dhan, ama kaliya qooxda aad doorato (chips-ka sare).', 'Choose who is in it: the whole class, or just one group (the chips at the top).'],
       ['Taabo "Bilow subaca". Marka ardayga uu gafo taabo "Gef" ee magaciisa; haddii aad si khalad ah u taabatay taabo "−".', 'Press "Start subac". Each time a child makes a mistake press "Mistake" next to their name; press "−" if you tapped by mistake.'],
       ['Ugu dambeyn taabo "Kaydi subaca". Waxaad arkaysaa ardayda ugu fiican (gef la\'aan) iyo kuwa ugu gafgafsan.', 'Finally press "Save subac". You see the best children (fewest mistakes) and the weakest.'],
@@ -200,6 +200,8 @@ const SECTIONS: Section[] = [
     steps: [
       ['Shaqaalaha → "Ku dar" oo buuxi xogta.', 'Staff → "Add" and fill in the details.'],
       ['Macallinka u sii magaca isticmaalaha iyo furaha ku meel gaarka ah; waxaa lagu qasbayaa inuu beddelo marka uu galo.', 'Give the teacher a username and temporary password; they must change it at first sign-in.'],
+      ['Doorka: "Macallin" (fasalladiisa oo keliya), "Maamule qaybeed" (fasallada oo dhan, laakiin qaybaha aad tick-garayso oo keliya) ama "Maamulaha guud" (wax walba).', 'Role: "Teacher" (own classes only), "Manager" (every class, but only the sections you tick) or "Administrator" (everything).'],
+      ['Ogolaanshaha: qayb kasta (Ardayda, Lacagaha, Qarashaadka, Warbixinnada…) tick-garee "Arag" ama "Wax ka beddel". Maamule qaybeed waxaad ku bilaabi kartaa "Hawlgalka", "Maaliyadda" ama "Diiwaangelinta", kadibna tick ku dar ama ka saar.', 'Permissions: for each section (Students, Fees, Expenses, Reports…) tick "View" or "Edit". For a manager you can start from "Operations", "Finance" or "Registration", then tick or untick.'],
     ],
   },
   {
@@ -268,7 +270,7 @@ const GLOSSARY: { term: L; meaning: L }[] = [
 export default function Guide() {
   const { t, lang } = useT()
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = user?.role === 'admin' || user?.role === 'manager'
   const [role, setRole] = useState<'teacher' | 'admin'>('teacher')
   const i = lang === 'so' ? 0 : 1
   const list = SECTIONS.filter((s) => s.role === role)

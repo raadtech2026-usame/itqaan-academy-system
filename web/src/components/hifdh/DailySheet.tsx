@@ -6,7 +6,8 @@ import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Spinner } f
 import { draftLines, emptyDraft, FormRow, hasRange, RangePicker, ResultChips, type Draft } from './EntryEditor'
 import { api, ApiError } from '../../lib/api'
 import { todayISO } from '../../lib/format'
-import { averageText, paceText, rangeText, StatusBadge, useJuzLabel, type EntryOut, type HifdhConfig, type Progress, type Result } from '../../lib/hifdh'
+import { SubacSurahs } from './SubacSurahs'
+import { averageText, paceText, rangeText, StatusBadge, subacRangeText, useJuzLabel, type EntryOut, type HifdhConfig, type Progress, type Result } from '../../lib/hifdh'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { useToast } from '../../lib/toast'
@@ -15,6 +16,8 @@ type Slot = 'am' | 'pm'
 interface SubacOut {
   juzFrom: number
   juzTo: number
+  surahFrom: number | null
+  surahTo: number | null
   mistakes: number
   points: number
   basePoints: number
@@ -44,8 +47,8 @@ interface RowState {
   murajaca: Draft
   /** What to do with each part on save. */
   change: Record<Kind, 'none' | 'save' | 'remove'>
-  /** A subac not recorded yet; mistakes null = not taken. */
-  subac: { slot: Slot; juz: number; mistakes: number | null }
+  /** A subac not recorded yet: recited from one surah to another; mistakes null = not taken. */
+  subac: { slot: Slot; surahFrom: number | ''; surahTo: number | ''; mistakes: number | null }
 }
 
 const toDraft = (e: EntryOut): Draft => ({
@@ -58,16 +61,23 @@ const toDraft = (e: EntryOut): Draft => ({
   savedLines: e.surahFrom ? 0 : e.lines,
 })
 
-const freshRow = (s: SheetStudent): RowState => ({
+/** Subac starts where memorising starts (An-Naas) and, by default, ends with the surah of the last lesson. */
+function subacDefault(s: SheetStudent, order: number[]): Pick<RowState['subac'], 'surahFrom' | 'surahTo'> {
+  const from = order[0] ?? ''
+  const last = s.progress.lastSabaq?.surahTo
+  const to = last && order.indexOf(last) >= 0 ? last : from
+  return { surahFrom: from, surahTo: to }
+}
+
+const freshRow = (s: SheetStudent, order: number[]): RowState => ({
   sabaq: s.sabaq ? toDraft(s.sabaq) : emptyDraft(s.progress.nextFrom),
   murajaca: s.murajaca ? toDraft(s.murajaca) : emptyDraft(),
   change: { sabaq: 'none', murajaca: 'none' },
-  subac: { slot: s.subac.am ? 'pm' : 'am', juz: s.progress.position.quranJuz, mistakes: null },
+  subac: { slot: s.subac.am ? 'pm' : 'am', ...subacDefault(s, order), mistakes: null },
 })
 
 const isDirty = (r: RowState) => r.change.sabaq !== 'none' || r.change.murajaca !== 'none' || r.subac.mistakes !== null
 
-const JUZ = Array.from({ length: 30 }, (_, i) => 30 - i)
 
 /** The daily form: for each child the lesson, the revision and the subac together, with one Save for the class. */
 export function DailySheet({ classId, groupId, config, canWrite }: { classId: string; groupId: string; config: HifdhConfig; canWrite: boolean }) {
@@ -77,10 +87,12 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
   const sheet = useApi<Sheet>('/hifdh/sheet', { classId, date: day, groupId: groupId || undefined })
   const [rows, setRows] = useState<Record<number, RowState>>({})
   const [saving, setSaving] = useState(false)
+  /** Every surah in memorisation order (An-Naas first), for the subac. */
+  const surahOrder = useMemo(() => surahChoices(config.juzOrder, null).map((c) => c.surah), [config.juzOrder])
 
   useEffect(() => {
-    if (sheet.data) setRows(Object.fromEntries(sheet.data.students.map((s) => [s.studentId, freshRow(s)])))
-  }, [sheet.data])
+    if (sheet.data) setRows(Object.fromEntries(sheet.data.students.map((s) => [s.studentId, freshRow(s, surahOrder)])))
+  }, [sheet.data, surahOrder])
 
   const dirty = useMemo(() => Object.values(rows).some(isDirty), [rows])
   useEffect(() => {
@@ -124,7 +136,10 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
           if (r.change[kind] === 'remove') rec[kind] = null
           else if (r.change[kind] === 'save') rec[kind] = payload(r[kind], kind, s.fullName)
         }
-        if (r.subac.mistakes !== null) rec.subac = r.subac
+        if (r.subac.mistakes !== null) {
+          if (!r.subac.surahFrom || !r.subac.surahTo) throw new Error(t('sb.needSurahs', { name: s.fullName }))
+          rec.subac = r.subac
+        }
         if (rec.sabaq !== undefined || rec.murajaca !== undefined || rec.subac) records.push(rec)
       }
     } catch (e) {
@@ -169,7 +184,7 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
         <div className="space-y-3">
           {sheet.data.students.map((s) => {
             const r = rows[s.studentId]
-            return r ? <StudentForm key={s.studentId} s={s} r={r} config={config} disabled={!editable} patch={(p) => patch(s.studentId, p)} /> : null
+            return r ? <StudentForm key={s.studentId} s={s} r={r} config={config} surahOrder={surahOrder} disabled={!editable} patch={(p) => patch(s.studentId, p)} /> : null
           })}
         </div>
       ) : null}
@@ -192,7 +207,7 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
   )
 }
 
-function StudentForm({ s, r, config, disabled, patch }: { s: SheetStudent; r: RowState; config: HifdhConfig; disabled: boolean; patch: (p: Partial<RowState>) => void }) {
+function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetStudent; r: RowState; config: HifdhConfig; surahOrder: number[]; disabled: boolean; patch: (p: Partial<RowState>) => void }) {
   const { t } = useT()
   const juzLabel = useJuzLabel()
   const p = s.progress
@@ -259,7 +274,7 @@ function StudentForm({ s, r, config, disabled, patch }: { s: SheetStudent; r: Ro
           </FormRow>
 
           <FormRow label={t('hif.tab.subac')} onClear={r.subac.mistakes !== null ? () => patch({ subac: { ...r.subac, mistakes: null } }) : undefined}>
-            <SubacFields s={s} value={r.subac} disabled={disabled} onChange={(subac) => patch({ subac })} />
+            <SubacFields s={s} value={r.subac} order={surahOrder} disabled={disabled} onChange={(subac) => patch({ subac })} />
           </FormRow>
         </div>
       )}
@@ -268,7 +283,7 @@ function StudentForm({ s, r, config, disabled, patch }: { s: SheetStudent; r: Ro
 }
 
 /** Recorded subacs are shown as they are; only a slot not taken yet today asks for anything. */
-function SubacFields({ s, value, disabled, onChange }: { s: SheetStudent; value: RowState['subac']; disabled: boolean; onChange: (v: RowState['subac']) => void }) {
+function SubacFields({ s, value, order, disabled, onChange }: { s: SheetStudent; value: RowState['subac']; order: number[]; disabled: boolean; onChange: (v: RowState['subac']) => void }) {
   const { t } = useT()
   const juzLabel = useJuzLabel()
   const slots: Slot[] = ['am', 'pm']
@@ -280,7 +295,7 @@ function SubacFields({ s, value, disabled, onChange }: { s: SheetStudent; value:
         const d = s.subac[x]
         return d ? (
           <Badge key={x} tone={d.mistakes ? 'amber' : 'green'}>
-            {t(`sb.slot.${x}`)}: {d.points}/{d.basePoints} · {d.mistakes ? t('sb.mistakesN', { n: d.mistakes }) : t('sb.noMistakes')}
+            {t(`sb.slot.${x}`)} · {subacRangeText(d, juzLabel)}: {d.points}/{d.basePoints} · {d.mistakes ? t('sb.mistakesN', { n: d.mistakes }) : t('sb.noMistakes')}
           </Badge>
         ) : null
       })}
@@ -289,9 +304,7 @@ function SubacFields({ s, value, disabled, onChange }: { s: SheetStudent; value:
           <select className="input w-auto py-2 text-sm" aria-label={t('sb.slot')} value={value.slot} onChange={(e) => onChange({ ...value, slot: e.target.value as Slot })}>
             {open.map((x) => <option key={x} value={x}>{t(`sb.slot.${x}`)}</option>)}
           </select>
-          <select className="input w-auto py-2 text-sm" aria-label="Juz" value={value.juz} onChange={(e) => onChange({ ...value, juz: Number(e.target.value) })}>
-            {JUZ.map((j) => <option key={j} value={j}>{juzLabel(j)}</option>)}
-          </select>
+          <SubacSurahs compact order={order} from={value.surahFrom} to={value.surahTo} onChange={(v) => onChange({ ...value, surahFrom: v.from, surahTo: v.to })} />
           {value.mistakes === null ? (
             <Button variant="secondary" size="sm" onClick={() => onChange({ ...value, mistakes: 0 })}>{t('sb.enter')}</Button>
           ) : (

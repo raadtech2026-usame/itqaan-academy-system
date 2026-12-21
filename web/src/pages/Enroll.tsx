@@ -36,10 +36,12 @@ const SECTIONS = ['form.s1', 'form.s2', 'form.s3', 'form.s4', 'form.s5', 'form.s
 
 export default function Enroll() {
   const { t } = useT()
-  const { app } = useAuth()
+  const { app, can } = useAuth()
+  /** Taking money at the desk needs Fees · Edit; enrolling itself does not. */
+  const canTakePayment = can('fees.write')
   const toast = useToast()
   const classes = useApi<ClassRow[]>('/classes')
-  const settings = useApi<FeeSettings>('/settings')
+  const settings = useApi<FeeSettings>('/settings/fee-defaults')
   const fields = useApi<EnrollmentField[]>('/settings/enrollment-fields', { active: 1 })
   const currency = app?.currency ?? 'USD'
 
@@ -124,7 +126,7 @@ export default function Enroll() {
         feePlan: feePlanPayload(fee),
         registrationFee: regAmount,
         invoice: { create: invoiceOn },
-        payment: invoiceOn && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
+        payment: canTakePayment && invoiceOn && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
       })
       setDone(r)
       toast(t('enroll.success', { name: r.student.full_name }))
@@ -270,7 +272,7 @@ export default function Enroll() {
                 </dl>
               )}
               <Switch checked={invoiceOn} disabled={regAmount > 0} onChange={setCreateInvoice} label={t('enroll.firstInvoice')} description={regAmount > 0 ? t('enroll.regForcesInvoice') : undefined} />
-              {invoiceOn && (
+              {invoiceOn && canTakePayment && (
                 <div className="space-y-3 rounded-xl bg-cream-50 p-3.5">
                   <Field label={t('enroll.payNow')} error={errors['payment.amount'] ?? errors.amount}>
                     <input type="number" min={0} step="0.01" max={firstInvoiceTotal} className="input tabular" placeholder="0.00" value={payNow.amount} onChange={(e) => setPayNow({ ...payNow, amount: e.target.value })} />

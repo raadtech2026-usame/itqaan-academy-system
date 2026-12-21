@@ -7,6 +7,7 @@ import { badRequest, notFound } from '../../lib/errors.js'
 import { isoDate, optionalText, parseId } from '../../lib/validate.js'
 import { requirePermission } from '../auth/middleware.js'
 import { assertClassAccess } from '../auth/scope.js'
+import { subacJuz } from '../../../../shared/hifdh.js'
 import { assertHifdhClass } from './service.js'
 
 /**
@@ -21,8 +22,11 @@ const sessionSchema = z
     classId: z.coerce.number().int().positive(),
     groupId: z.coerce.number().int().positive().nullable().optional(),
     date: isoDate,
-    juzFrom: z.coerce.number().int().min(1).max(30),
-    juzTo: z.coerce.number().int().min(1).max(30),
+    /** Recited from this surah to that one (whole surahs). Older sessions used juz only. */
+    surahFrom: z.coerce.number().int().min(1).max(114).optional(),
+    surahTo: z.coerce.number().int().min(1).max(114).optional(),
+    juzFrom: z.coerce.number().int().min(1).max(30).optional(),
+    juzTo: z.coerce.number().int().min(1).max(30).optional(),
     basePoints: z.coerce.number().int().min(1).max(100).default(5),
     /** 'am' = morning subac, 'pm' = afternoon subac. */
     slot: z.enum(['am', 'pm']).default('am'),
@@ -32,7 +36,11 @@ const sessionSchema = z
       .min(1)
       .max(300),
   })
-  .refine((d) => d.juzFrom <= d.juzTo, { message: 'The first juz must not come after the last', path: ['juzTo'] })
+  .refine((d) => (d.surahFrom && d.surahTo) || (d.juzFrom && d.juzTo), { message: 'Choose the surahs of the subac', path: ['surahFrom'] })
+  .transform((d) => {
+    if (d.surahFrom && d.surahTo) return { ...d, ...subacJuz(d.surahFrom, d.surahTo), surahFrom: d.surahFrom, surahTo: d.surahTo }
+    return { ...d, juzFrom: Math.min(d.juzFrom!, d.juzTo!), juzTo: Math.max(d.juzFrom!, d.juzTo!), surahFrom: null, surahTo: null }
+  })
 
 /** Ranked results of one session: fewest mistakes first, ties share a rank. */
 async function loadSession(id: number) {
@@ -59,6 +67,8 @@ async function loadSession(id: number) {
     date: s.session_date,
     juzFrom: s.juz_from,
     juzTo: s.juz_to,
+    surahFrom: s.surah_from,
+    surahTo: s.surah_to,
     basePoints: s.base_points,
     slot: s.slot as 'am' | 'pm',
     note: s.note,
@@ -126,15 +136,15 @@ subacRouter.post('/', requirePermission('hifdh.write'), async (req, res) => {
   await assertSessionStudents(d.classId, d.groupId, ids)
   const id = await tx(async (c) => {
     const row = await one(
-      `INSERT INTO hifdh_subac_sessions (class_id, group_id, session_date, juz_from, juz_to, base_points, slot, note, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [d.classId, d.groupId ?? null, d.date, d.juzFrom, d.juzTo, d.basePoints, d.slot, d.note, req.user!.id],
+      `INSERT INTO hifdh_subac_sessions (class_id, group_id, session_date, juz_from, juz_to, base_points, slot, note, created_by, surah_from, surah_to)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [d.classId, d.groupId ?? null, d.date, d.juzFrom, d.juzTo, d.basePoints, d.slot, d.note, req.user!.id, d.surahFrom, d.surahTo],
       c,
     )
     for (const r of d.results) {
       await c.query('INSERT INTO hifdh_subac_results (session_id, student_id, mistakes) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [row.id, r.studentId, r.mistakes])
     }
-    await logActivity({ userId: req.user!.id, action: 'hifdh.subac', entity: 'class', entityId: d.classId, summary: `Subac juz ${d.juzFrom}-${d.juzTo}: ${ids.length} students` }, c)
+    await logActivity({ userId: req.user!.id, action: 'hifdh.subac', entity: 'class', entityId: d.classId, summary: `Subac ${d.surahFrom ? `surah ${d.surahFrom}-${d.surahTo}` : `juz ${d.juzFrom}-${d.juzTo}`}: ${ids.length} students` }, c)
     return row.id as number
   })
   res.status(201).json(await loadSession(id))
@@ -150,8 +160,8 @@ subacRouter.put('/:id', requirePermission('hifdh.write'), async (req, res) => {
   await assertSessionStudents(cur.class_id, d.groupId, ids)
   await tx(async (c) => {
     await c.query(
-      'UPDATE hifdh_subac_sessions SET group_id=$2, session_date=$3, juz_from=$4, juz_to=$5, base_points=$6, slot=$7, note=$8, updated_at=now() WHERE id=$1',
-      [id, d.groupId ?? null, d.date, d.juzFrom, d.juzTo, d.basePoints, d.slot, d.note],
+      'UPDATE hifdh_subac_sessions SET group_id=$2, session_date=$3, juz_from=$4, juz_to=$5, base_points=$6, slot=$7, note=$8, surah_from=$9, surah_to=$10, updated_at=now() WHERE id=$1',
+      [id, d.groupId ?? null, d.date, d.juzFrom, d.juzTo, d.basePoints, d.slot, d.note, d.surahFrom, d.surahTo],
     )
     await c.query('DELETE FROM hifdh_subac_results WHERE session_id = $1', [id])
     for (const r of d.results) {

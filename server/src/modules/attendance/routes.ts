@@ -8,6 +8,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { assertClassAccess, classScope } from '../auth/scope.js'
+import { seesAllClasses } from '../auth/permissions.js'
 import { getSetting } from '../settings/service.js'
 
 export const attendanceRouter = Router()
@@ -36,7 +37,7 @@ attendanceRouter.get('/sheet', async (req, res) => {
   const { workingDays } = await getSetting('school')
   const today = todayISO()
   const age = diffDays(today, date)
-  const editable = date <= today && (req.user!.role === 'admin' || age <= teacherAttendanceEditDays)
+  const editable = date <= today && (seesAllClasses(req.user!) || age <= teacherAttendanceEditDays)
   res.json({
     class: cls,
     date,
@@ -67,7 +68,7 @@ attendanceRouter.put('/sheet', requirePermission('attendance.write'), async (req
   await assertClassAccess(req.user!, d.classId)
   const today = todayISO()
   if (d.date > today) throw badRequest('Attendance cannot be recorded for a future date')
-  if (req.user!.role !== 'admin') {
+  if (!seesAllClasses(req.user!)) {
     const { teacherAttendanceEditDays } = await getSetting('permissions')
     if (diffDays(today, d.date) > teacherAttendanceEditDays) {
       throw forbidden(`Teachers can only record or change attendance within ${teacherAttendanceEditDays} days`)

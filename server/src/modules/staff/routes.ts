@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { STAFF_POSITIONS } from '../../../../shared/constants.js'
+import { ROLES, STAFF_POSITIONS } from '../../../../shared/constants.js'
 import { many, one, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { todayISO } from '../../lib/dates.js'
@@ -8,7 +8,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js'
 import { isoDate, money, optionalText, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { hashPassword, passwordSchema } from '../auth/routes.js'
-import { setClasses } from '../users/routes.js'
+import { assertMayAssign, assertSelfUnchanged, permissionsInput, setClasses, storedPermissions } from '../users/routes.js'
 
 /**
  * Staff (Shaqaalaha): every employee — teachers, admin, cook, driver, cleaner, guard…
@@ -26,7 +26,9 @@ const loginSchema = z.object({
     .max(50)
     .regex(/^[a-zA-Z0-9._@+-]+$/, 'Use letters, numbers and . _ - @ + only (no spaces)')
     .optional(),
-  role: z.enum(['admin', 'teacher']).default('teacher'),
+  role: z.enum(ROLES).default('teacher'),
+  /** Ticked pages for a teacher or manager (null / missing = the role's default). */
+  permissions: permissionsInput,
   password: passwordSchema.optional(),
   mustChangePassword: z.boolean().default(true),
   classIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
@@ -45,7 +47,7 @@ const staffSchema = z.object({
 
 const LIST_SQL = `
   SELECT st.id, st.full_name, st.position, st.phone, st.monthly_salary, st.start_date, st.is_active, st.notes,
-         st.user_id, u.username, u.role, u.is_active AS login_active, u.last_login_at, u.must_change_password,
+         st.user_id, u.username, u.role, u.permissions, u.is_active AS login_active, u.last_login_at, u.must_change_password,
          COALESCE((SELECT json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.sort_order)
                      FROM class_teachers ct JOIN classes c ON c.id = ct.class_id WHERE ct.teacher_id = u.id), '[]') AS classes,
          (SELECT json_build_object('id', e.id, 'amount', e.amount, 'expense_date', e.expense_date)
@@ -74,6 +76,16 @@ async function usernameFree(username: string, exceptUserId: number | null, db: P
   if (clash) throw conflict('This username is already taken')
 }
 
+async function insertLogin(c: Parameters<Parameters<typeof tx>[0]>[0], d: z.infer<typeof staffSchema>, perms: string[] | null) {
+  const u = await one<{ id: number }>(
+    `INSERT INTO users (username, password_hash, full_name, role, phone, is_active, must_change_password, permissions)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [d.login.username, await hashPassword(d.login.password!), d.fullName, d.login.role, d.phone, d.isActive, d.login.mustChangePassword, perms],
+    c,
+  )
+  return u!.id
+}
+
 staffRouter.post('/', async (req, res) => {
   const d = staffSchema.parse(req.body)
   const id = await tx(async (c) => {
@@ -81,14 +93,10 @@ staffRouter.post('/', async (req, res) => {
     if (d.login.enabled) {
       if (!d.login.username) throw badRequest('Enter a username', { fields: { 'login.username': 'Required' } })
       if (!d.login.password) throw badRequest('Enter an initial password', { fields: { 'login.password': 'Required' } })
+      const perms = storedPermissions(d.login.role, d.login.permissions)
+      assertMayAssign(req.user!, { role: d.login.role, permissions: perms })
       await usernameFree(d.login.username, null, c)
-      const u = await one<{ id: number }>(
-        `INSERT INTO users (username, password_hash, full_name, role, phone, is_active, must_change_password)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [d.login.username, await hashPassword(d.login.password), d.fullName, d.login.role, d.phone, d.isActive, d.login.mustChangePassword],
-        c,
-      )
-      userId = u!.id
+      userId = await insertLogin(c, d, perms)
       await setClasses(c, userId, d.login.role === 'teacher' ? d.login.classIds : [])
     }
     const st = await one<{ id: number }>(
@@ -110,31 +118,36 @@ staffRouter.put('/:id', async (req, res) => {
     const st = await one('SELECT * FROM staff WHERE id = $1 FOR UPDATE', [id], c)
     if (!st) throw notFound('Staff member')
     const isSelf = st.user_id && st.user_id === req.user!.id
-    if (isSelf && (!d.isActive || !d.login.enabled || d.login.role !== 'admin')) {
-      throw badRequest('You cannot deactivate, remove the login of, or demote your own account')
+    if (isSelf && (!d.isActive || !d.login.enabled)) {
+      throw badRequest('You cannot deactivate or remove the login of your own account')
     }
+    const before = st.user_id ? await one('SELECT username, is_active, role, permissions FROM users WHERE id = $1 FOR UPDATE', [st.user_id], c) : null
+    // Switching a login off (or touching an admin) still counts as changing that account.
+    if (before && !d.login.enabled) assertMayAssign(req.user!, { role: before.role, permissions: before.permissions }, before)
     let userId: number | null = st.user_id
     if (d.login.enabled) {
       if (!d.login.username) throw badRequest('Enter a username', { fields: { 'login.username': 'Required' } })
-      if (userId) {
+      if (userId && before) {
+        const perms = storedPermissions(d.login.role, d.login.permissions === undefined && d.login.role === before.role ? before.permissions : d.login.permissions)
+        if (isSelf) assertSelfUnchanged({ role: d.login.role, permissions: perms }, before)
+        // Editing only the salary etc. of an administrator's staff record leaves their login alone.
+        const loginChanged =
+          before.username !== d.login.username || before.is_active !== d.isActive || before.role !== d.login.role ||
+          JSON.stringify(before.permissions) !== JSON.stringify(perms)
+        if (loginChanged) assertMayAssign(req.user!, { role: d.login.role, permissions: perms }, before)
         await usernameFree(d.login.username, userId, c)
-        const before = await one('SELECT is_active, role FROM users WHERE id = $1', [userId], c)
         const bump = before.is_active !== d.isActive || before.role !== d.login.role ? 1 : 0
         await c.query(
-          `UPDATE users SET username=$1, full_name=$2, role=$3, phone=$4, is_active=$5, token_version = token_version + $6, updated_at=now()
+          `UPDATE users SET username=$1, full_name=$2, role=$3, phone=$4, is_active=$5, token_version = token_version + $6, permissions=$8, updated_at=now()
             WHERE id=$7`,
-          [d.login.username, d.fullName, d.login.role, d.phone, d.isActive, bump, userId],
+          [d.login.username, d.fullName, d.login.role, d.phone, d.isActive, bump, userId, perms],
         )
       } else {
         if (!d.login.password) throw badRequest('Enter an initial password', { fields: { 'login.password': 'Required' } })
+        const perms = storedPermissions(d.login.role, d.login.permissions)
+        assertMayAssign(req.user!, { role: d.login.role, permissions: perms })
         await usernameFree(d.login.username, null, c)
-        const u = await one<{ id: number }>(
-          `INSERT INTO users (username, password_hash, full_name, role, phone, is_active, must_change_password)
-           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-          [d.login.username, await hashPassword(d.login.password), d.fullName, d.login.role, d.phone, d.isActive, d.login.mustChangePassword],
-          c,
-        )
-        userId = u!.id
+        userId = await insertLogin(c, d, perms)
       }
       await setClasses(c, userId!, d.login.role === 'teacher' ? d.login.classIds : [])
     } else if (userId) {

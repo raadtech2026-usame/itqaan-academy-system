@@ -1,4 +1,9 @@
-export const ROLES = ['admin', 'teacher'] as const
+/**
+ * admin   = Maamulaha guud: every page, every class.
+ * manager = Maamule: only the pages ticked for them (e.g. finance, enrollment, operations), every class.
+ * teacher = Macallin: only their own classes; the default teacher pages unless the admin ticks others.
+ */
+export const ROLES = ['admin', 'manager', 'teacher'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'excused'] as const
@@ -56,3 +61,72 @@ export const PERMISSIONS = [
   'hifdh.write',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
+
+/** What a teacher may do when the admin has not ticked anything special for them. */
+export const TEACHER_DEFAULT_PERMISSIONS: readonly Permission[] = [
+  'dashboard.teacher',
+  'students.read',
+  'classes.read',
+  'attendance.read',
+  'attendance.write',
+  'schedule.read',
+  'schedule.write',
+  'hifdh.read',
+  'hifdh.write',
+]
+
+/**
+ * The pages an admin can open or close for a teacher or manager: a "view" permission and, where it
+ * exists, an "edit" one. Edit always brings view with it.
+ */
+export const PERMISSION_GROUPS: readonly { key: string; read: Permission; write?: Permission }[] = [
+  { key: 'dashboard', read: 'dashboard.executive' },
+  { key: 'students', read: 'students.read', write: 'students.write' },
+  { key: 'attendance', read: 'attendance.read', write: 'attendance.write' },
+  { key: 'hifdh', read: 'hifdh.read', write: 'hifdh.write' },
+  { key: 'schedule', read: 'schedule.read', write: 'schedule.write' },
+  { key: 'classes', read: 'classes.read', write: 'classes.write' },
+  { key: 'fees', read: 'fees.read', write: 'fees.write' },
+  { key: 'expenses', read: 'expenses.read', write: 'expenses.write' },
+  { key: 'reports', read: 'reports.read' },
+  { key: 'staff', read: 'staff.manage' },
+  { key: 'settings', read: 'settings.manage' },
+]
+
+/** Permissions that can be ticked for a user (everything in PERMISSION_GROUPS). */
+export const GRANTABLE_PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) => (g.write ? [g.read, g.write] : [g.read]))
+
+export const MANAGER_PRESETS = ['operations', 'finance', 'registration'] as const
+export type ManagerPreset = (typeof MANAGER_PRESETS)[number]
+
+/** Ready-made sets for a new manager; the admin can still tick or untick anything. */
+export const MANAGER_PRESET_PERMISSIONS: Record<ManagerPreset, readonly Permission[]> = {
+  operations: [
+    'students.read', 'students.write', 'attendance.read', 'attendance.write', 'hifdh.read', 'schedule.read', 'schedule.write',
+    'classes.read', 'classes.write', 'reports.read',
+  ],
+  finance: ['dashboard.executive', 'students.read', 'classes.read', 'fees.read', 'fees.write', 'expenses.read', 'expenses.write', 'reports.read'],
+  registration: ['students.read', 'students.write', 'classes.read'],
+}
+
+/**
+ * Cleans a ticked list: only grantable permissions, edit brings view with it, and every signed-in user
+ * keeps the basic dashboard.
+ */
+export function normalizePermissions(list: readonly string[]): Permission[] {
+  const set = new Set<string>(['dashboard.teacher'])
+  for (const p of list) if ((GRANTABLE_PERMISSIONS as readonly string[]).includes(p)) set.add(p)
+  for (const g of PERMISSION_GROUPS) if (g.write && set.has(g.write)) set.add(g.read)
+  return PERMISSIONS.filter((p) => set.has(p))
+}
+
+/** The permissions a user actually has. '*' = everything (admin). */
+export function effectivePermissions(role: Role, custom: readonly string[] | null | undefined): Permission[] | '*' {
+  if (role === 'admin') return '*'
+  if (custom) return normalizePermissions(custom)
+  return role === 'teacher' ? [...TEACHER_DEFAULT_PERMISSIONS] : normalizePermissions([])
+}
+
+export function hasPermission(perms: readonly Permission[] | '*', p: Permission): boolean {
+  return perms === '*' || perms.includes(p)
+}

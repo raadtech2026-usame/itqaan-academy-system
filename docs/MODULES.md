@@ -39,10 +39,13 @@ Add the new permission strings to `shared/constants.ts`:
 'hifdh.write',
 ```
 
-Then grant them to roles in `server/src/modules/auth/permissions.ts`. Admins already have `*`.
+Admins already have `*`. To let the admin tick the new section for teachers and managers on the
+Staff page, add it to `PERMISSION_GROUPS` (and the `perm.g.*`, `perm.d.*`, `perm.short.*` labels in
+`web/src/lib/i18n.tsx`). If teachers should have it by default, add it to
+`TEACHER_DEFAULT_PERMISSIONS`:
 
 ```ts
-teacher: [..., 'hifdh.read', 'hifdh.write'],
+export const TEACHER_DEFAULT_PERMISSIONS = [..., 'hifdh.read', 'hifdh.write']
 ```
 
 ## 3. API: the module folder

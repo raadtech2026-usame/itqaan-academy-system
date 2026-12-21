@@ -26,6 +26,7 @@ import { addDays, todayISO, weekday } from '../../lib/dates.js'
 import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { getSetting, type Settings } from '../settings/service.js'
 import { assertClassAccess } from '../auth/scope.js'
+import { seesAllClasses } from '../auth/permissions.js'
 import type { SessionUser } from '../auth/middleware.js'
 
 export type HifdhConfig = Settings['hifdh']
@@ -340,7 +341,7 @@ export async function studentWithAccess(user: SessionUser, studentId: number) {
   if (!s) throw notFound('Student')
   if (s.hifdh_enabled === false) throw badRequest('This class does not use the Qur\'an hifdh section')
   if (s.class_id === null) {
-    if (user.role !== 'admin') throw forbidden('This student has no class')
+    if (!seesAllClasses(user)) throw forbidden('This student has no class')
   } else {
     await assertClassAccess(user, s.class_id)
   }

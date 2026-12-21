@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api'
 import { date, shortDate, todayISO } from '../lib/format'
 import { seqOfQuranJuz } from '@shared/hifdh'
 import { RangeInput, rangeBody, rangeOk, toRangeText } from '../components/hifdh/RangeInput'
-import { averageText, DayChips, durationText, JuzBar, LevelBar, paceText, RESULT_COLORS, rangeText, StatusBadge, useDaysText, useJuzLabel, type EntryOut, type Group, type Level, type Progress, type Result } from '../lib/hifdh'
+import { averageText, DayChips, durationText, JuzBar, LevelBar, paceText, RESULT_COLORS, rangeText, StatusBadge, subacRangeText, useDaysText, useJuzLabel, type EntryOut, type Group, type Level, type Progress, type Result } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { SERIES } from '../lib/colors'
@@ -20,7 +20,7 @@ interface Detail {
   entries: (EntryOut & { date: string; kind: 'sabaq' | 'murajaca'; recordedBy: string | null })[]
   exams: { date: string; score: number; scope: string | null; note: string | null; rank: number; participants: number }[]
   levelLog: { levelId: number | null; levelName: string | null; startedOn: string; linesAtStart: number }[]
-  subac: { id: number; date: string; juzFrom: number; juzTo: number; basePoints: number; mistakes: number; rank: number; participants: number }[]
+  subac: { id: number; date: string; juzFrom: number; juzTo: number; surahFrom: number | null; surahTo: number | null; basePoints: number; mistakes: number; rank: number; participants: number }[]
   canWrite: boolean
 }
 
@@ -202,7 +202,7 @@ export default function HifdhStudent() {
                     <li key={x.id} className="flex items-center gap-3 px-5 py-3">
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-semibold text-charcoal-900">{shortDate(x.date, lang)}</div>
-                        <div className="text-[11px] text-slate-500">{x.juzFrom === x.juzTo ? juzLabel(x.juzFrom) : `${juzLabel(x.juzFrom)} → ${juzLabel(x.juzTo)}`}</div>
+                        <div className="text-[11px] text-slate-500">{subacRangeText(x, juzLabel)}</div>
                       </div>
                       <Badge tone={x.rank === 1 ? 'green' : 'burgundy'}>#{x.rank}/{x.participants}</Badge>
                       <span className="tabular w-20 text-right text-sm text-slate-600">{x.mistakes ? t('sb.mistakesN', { n: x.mistakes }) : t('sb.noMistakes')}</span>

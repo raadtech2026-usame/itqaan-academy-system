@@ -467,7 +467,9 @@ interface TeacherSummary {
 
 function TeacherDashboard() {
   const { t, lang } = useT()
-  const { user } = useAuth()
+  const { user, can } = useAuth()
+  const hifdh = can('hifdh.read')
+  const schedule = can('schedule.read')
   const { data, error, loading, reload } = useApi<TeacherSummary>('/dashboard/teacher')
   const hour = new Date().getHours()
 
@@ -521,15 +523,15 @@ function TeacherDashboard() {
                   </div>
                 )}
                 <div className="mt-5 grid grid-cols-2 gap-2">
-                  {c.hifdh_enabled && <Link to={`/hifdh?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<BookOpenCheck className="h-4 w-4" />}>{t('nav.hifdh')}</Button></Link>}
-                  <Link className={c.hifdh_enabled ? '' : 'col-span-2'} to={`/schedule?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<CalendarClock className="h-4 w-4" />}>{t('nav.schedule')}</Button></Link>
+                  {hifdh && c.hifdh_enabled && <Link to={`/hifdh?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<BookOpenCheck className="h-4 w-4" />}>{t('nav.hifdh')}</Button></Link>}
+                  {schedule && <Link className={hifdh && c.hifdh_enabled ? '' : 'col-span-2'} to={`/schedule?classId=${c.id}`}><Button className="w-full" size="sm" variant="secondary" icon={<CalendarClock className="h-4 w-4" />}>{t('nav.schedule')}</Button></Link>}
                 </div>
-                <Link to={`/attendance?classId=${c.id}`} className="mt-2">
+                {can('attendance.write') && <Link to={`/attendance?classId=${c.id}`} className="mt-2">
                   <Button className="w-full" variant={done ? 'secondary' : 'primary'} icon={<ClipboardCheck className="h-4 w-4" />}>
                     {done ? t('dash.teacher.update') : t('dash.teacher.take')}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
-                </Link>
+                </Link>}
               </div>
             )
           })}

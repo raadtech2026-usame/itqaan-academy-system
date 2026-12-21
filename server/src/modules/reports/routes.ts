@@ -8,6 +8,7 @@ import { badRequest, forbidden } from '../../lib/errors.js'
 import { isoDate } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { classScope } from '../auth/scope.js'
+import { can, seesAllClasses } from '../auth/permissions.js'
 import { getSetting } from '../settings/service.js'
 
 export const reportsRouter = Router()
@@ -315,8 +316,8 @@ reportsRouter.get('/roster', requirePermission('students.read'), async (req, res
   const { classId } = z.object({ classId: z.coerce.number().int().positive().optional() }).parse(req.query)
   const scope = await classScope(req.user!)
   const perms = await getSetting('permissions')
-  const admin = req.user!.role === 'admin'
-  const contact = admin || perms.teacherCanViewGuardianContact
+  const admin = can(req.user!, 'fees.read')
+  const contact = seesAllClasses(req.user!) || perms.teacherCanViewGuardianContact
   const rows = await many(
     `SELECT s.admission_no, s.full_name, s.gender, s.date_of_birth, c.name AS class_name, s.enrollment_date,
             ${contact ? `s.guardian_name, s.guardian_relation, s.guardian_phone, s.pickup_name, s.pickup_relation, s.pickup_phone,
@@ -337,7 +338,7 @@ reportsRouter.get('/roster', requirePermission('students.read'), async (req, res
 reportsRouter.get('/health', requirePermission('students.read'), async (req, res) => {
   const { classId } = z.object({ classId: z.coerce.number().int().positive().optional() }).parse(req.query)
   const scope = await classScope(req.user!)
-  if (req.user!.role !== 'admin' && !(await getSetting('permissions')).teacherCanViewMedicalNotes) {
+  if (!seesAllClasses(req.user!) && !(await getSetting('permissions')).teacherCanViewMedicalNotes) {
     throw forbidden('Health information is not shared with teachers')
   }
   const rows = await many(
@@ -474,7 +475,7 @@ reportsRouter.get('/hifdh', requirePermission('hifdh.read'), async (req, res) =>
 
   const subacRows = ids.length
     ? await many(
-        `SELECT se.id AS session_id, se.session_date, se.juz_from, se.juz_to, se.base_points, c.name AS class_name, g.name AS group_name,
+        `SELECT se.id AS session_id, se.session_date, se.juz_from, se.juz_to, se.surah_from, se.surah_to, se.base_points, c.name AS class_name, g.name AS group_name,
                 s.id AS student_id, s.full_name, r.mistakes,
                 1 + (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id AND r2.mistakes < r.mistakes)::int AS rank,
                 (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id)::int AS participants
@@ -498,6 +499,8 @@ reportsRouter.get('/hifdh', requirePermission('hifdh.read'), async (req, res) =>
       date: r.session_date,
       juzFrom: r.juz_from,
       juzTo: r.juz_to,
+      surahFrom: r.surah_from,
+      surahTo: r.surah_to,
       className: r.class_name,
       groupName: r.group_name,
       studentId: r.student_id,

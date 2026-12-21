@@ -4,7 +4,8 @@ import { one, query } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { badRequest, notFound } from '../../lib/errors.js'
 import { parseId } from '../../lib/validate.js'
-import { requireAuth, requirePermission } from '../auth/middleware.js'
+import { requireAnyPermission, requireAuth, requirePermission } from '../auth/middleware.js'
+import { can } from '../auth/permissions.js'
 import { getAllSettings, getSetting, isSettingsKey, listEnrollmentFields, setSetting } from './service.js'
 
 export const settingsRouter = Router()
@@ -25,6 +26,11 @@ settingsRouter.get('/app', async (_req, res) => {
     currency: s.fees.currency,
     teacherAttendanceEditDays: s.permissions.teacherAttendanceEditDays,
   })
+})
+
+/** Fee defaults the enrollment form starts from (enrolling does not need the whole settings page). */
+settingsRouter.get('/fee-defaults', requireAnyPermission('students.write', 'fees.read', 'settings.manage'), async (_req, res) => {
+  res.json({ fees: (await getAllSettings()).fees })
 })
 
 settingsRouter.get('/', requirePermission('settings.manage'), async (_req, res) => {
@@ -63,7 +69,7 @@ const fieldSchema = z
   })
 
 settingsRouter.get('/enrollment-fields', async (req, res) => {
-  const activeOnly = req.query.active === '1' || req.user!.role !== 'admin'
+  const activeOnly = req.query.active === '1' || !can(req.user!, 'settings.manage')
   res.json(await listEnrollmentFields(activeOnly))
 })
 

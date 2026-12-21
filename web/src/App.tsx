@@ -6,6 +6,7 @@ import { Spinner } from './components/ui'
 import { useAuth } from './lib/auth'
 import { useT } from './lib/i18n'
 import Login from './pages/Login'
+import { REPORT_PERMISSIONS } from './lib/permissions'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Students = lazy(() => import('./pages/Students'))
@@ -24,7 +25,7 @@ const Guide = lazy(() => import('./pages/Guide'))
 const Reports = lazy(() => import('./pages/Reports'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
-function Guard({ permission, children }: { permission: string; children: ReactNode }) {
+function Guard({ permission, children }: { permission: string | readonly string[]; children: ReactNode }) {
   const { can } = useAuth()
   return can(permission) ? <>{children}</> : <Navigate to="/" replace />
 }
@@ -72,7 +73,7 @@ export default function App() {
           <Route path="teachers" element={<Navigate to="/staff" replace />} />
           <Route path="families" element={<Guard permission="students.write"><Families /></Guard>} />
           <Route path="classes" element={<Guard permission="classes.write"><Classes /></Guard>} />
-          <Route path="reports" element={<Guard permission="attendance.read"><Reports /></Guard>} />
+          <Route path="reports" element={<Guard permission={REPORT_PERMISSIONS}><Reports /></Guard>} />
           <Route path="settings" element={<Guard permission="settings.manage"><SettingsPage /></Guard>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

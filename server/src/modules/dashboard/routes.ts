@@ -158,7 +158,7 @@ dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async 
 })
 
 /** Teacher home: only their classes. Admins may call it too (sees all). */
-dashboardRouter.get('/teacher', requirePermission('attendance.read'), async (req, res) => {
+dashboardRouter.get('/teacher', requirePermission('dashboard.teacher'), async (req, res) => {
   const today = todayISO()
   const scope = await classScope(req.user!)
   const { workingDays } = await getSetting('school')

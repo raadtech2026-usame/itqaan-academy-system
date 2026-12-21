@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import jwt from 'jsonwebtoken'
-import type { Permission, Role } from '../../../../shared/constants.js'
+import { effectivePermissions, type Permission, type Role } from '../../../../shared/constants.js'
 import { config } from '../../config.js'
 import { one } from '../../db.js'
 import { forbidden, unauthorized } from '../../lib/errors.js'
@@ -13,6 +13,8 @@ export interface SessionUser {
   username: string
   fullName: string
   role: Role
+  /** Effective permissions ('*' = admin). */
+  permissions: Permission[] | '*'
   mustChangePassword: boolean
 }
 
@@ -70,7 +72,8 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     is_active: boolean
     token_version: number
     must_change_password: boolean
-  }>('SELECT id, username, full_name, role, is_active, token_version, must_change_password FROM users WHERE id = $1', [
+    permissions: string[] | null
+  }>('SELECT id, username, full_name, role, is_active, token_version, must_change_password, permissions FROM users WHERE id = $1', [
     Number(payload.sub),
   ])
   if (!user || !user.is_active || user.token_version !== payload.tv) {
@@ -81,6 +84,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     username: user.username,
     fullName: user.full_name,
     role: user.role,
+    permissions: effectivePermissions(user.role, user.permissions),
     mustChangePassword: user.must_change_password,
   }
   // Until a forced password change is done, only auth endpoints are usable.
@@ -94,7 +98,16 @@ export const requirePermission =
   (...perms: Permission[]): RequestHandler =>
   (req, _res, next) => {
     if (!req.user) return next(unauthorized())
-    if (!perms.every((p) => can(req.user!.role, p))) return next(forbidden())
+    if (!perms.every((p) => can(req.user!, p))) return next(forbidden())
+    next()
+  }
+
+/** Passes if the user has at least one of the permissions. */
+export const requireAnyPermission =
+  (...perms: Permission[]): RequestHandler =>
+  (req, _res, next) => {
+    if (!req.user) return next(unauthorized())
+    if (!perms.some((p) => can(req.user!, p))) return next(forbidden())
     next()
   }
 

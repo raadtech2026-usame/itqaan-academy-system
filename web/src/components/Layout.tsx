@@ -26,12 +26,14 @@ import { useT, type TKey } from '../lib/i18n'
 import { todayISO } from '../lib/format'
 import { Avatar } from './ui'
 import { ChangePasswordModal } from './ChangePassword'
+import { REPORT_PERMISSIONS } from '../lib/permissions'
 
 interface NavItem {
   to: string
   label: TKey
   icon: LucideIcon
-  permission: string
+  /** A list means "any of these". */
+  permission: string | readonly string[]
 }
 interface NavSection {
   label: TKey
@@ -60,7 +62,7 @@ const NAV: NavSection[] = [
     label: 'nav.section.finance',
     items: [
       { to: '/fees', label: 'nav.fees', icon: Wallet, permission: 'fees.read' },
-      { to: '/reports', label: 'nav.reports', icon: BarChart3, permission: 'attendance.read' },
+      { to: '/reports', label: 'nav.reports', icon: BarChart3, permission: REPORT_PERMISSIONS },
     ],
   },
   {
@@ -207,10 +209,10 @@ export default function Layout() {
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
               >
-                <Avatar name={user?.fullName ?? '?'} size="sm" tone={user?.role === 'admin' ? 'burgundy' : 'sage'} />
+                <Avatar name={user?.fullName ?? '?'} size="sm" tone={user?.role === 'admin' ? 'burgundy' : user?.role === 'manager' ? 'amber' : 'sage'} />
                 <div className="hidden text-left sm:block">
                   <div className="max-w-[140px] truncate text-sm font-semibold leading-tight text-charcoal-900">{user?.fullName}</div>
-                  <div className="text-[11px] leading-tight text-slate-500">{t(user?.role === 'admin' ? 'role.admin' : 'role.teacher')}</div>
+                  <div className="text-[11px] leading-tight text-slate-500">{t(`role.${user?.role ?? 'teacher'}`)}</div>
                 </div>
               </button>
               {menuOpen && (

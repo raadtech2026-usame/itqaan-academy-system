@@ -75,11 +75,22 @@ an English toggle).
 ### Teacher portal (Macalimiin)
 - Teachers sign in with the username and password an admin assigns them.
 - They see **only their assigned classes and students**. Fees, balances and settings are never
-  sent to them. Whether they can see guardian contact details and medical notes is configurable.
+  sent to them unless the admin ticks those sections for them. Whether they can see guardian contact
+  details and medical notes is configurable.
 - Fast attendance screen: tap Present / Late / Absent / Excused, add a note, or mark the whole
   class present. It works well on phones.
 - Teachers can edit attendance for the last *N* days (default 7, set in Settings). Admins can
   edit any past date. Nobody can record attendance for a future date.
+
+### Roles and permissions
+- Three roles: **Administrator** (everything), **Manager** (every class, but only the sections
+  ticked for them) and **Teacher** (own classes; the default teacher sections unless more are ticked).
+- On the Staff page each section (dashboard, students & enrollment, attendance, hifdh, timetable,
+  classes, fees, expenses & payroll, financial reports, staff, settings) has a *View* and, where it
+  applies, an *Edit* tick. Managers can start from the Operations, Finance or Registration preset.
+- Someone who manages staff without being an administrator can only hand out sections they have
+  themselves, and can never create or change an administrator login. Nobody changes their own role
+  or permissions. Changes apply on the next request; no new sign-in is needed.
 
 ### Security
 - Passwords are hashed with bcrypt. Login is rate-limited and protected against timing attacks.

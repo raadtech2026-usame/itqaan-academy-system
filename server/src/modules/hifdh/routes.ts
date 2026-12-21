@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { gradeLines, seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, TOTAL_LINES } from '../../../../shared/hifdh.js'
+import { gradeLines, seqLayout, expectedSeries, HIFDH_RESULTS, positionOf, subacJuz, TOTAL_LINES } from '../../../../shared/hifdh.js'
 import { validAyah } from '../../../../shared/quran.js'
 import { countLines, juzOfAyah, rangeRuns } from '../../../../shared/mushaf.js'
 import { many, one, tx } from '../../db.js'
@@ -13,6 +13,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, optionalText, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
 import { assertClassAccess } from '../auth/scope.js'
+import { can, seesAllClasses } from '../auth/permissions.js'
 import { getSetting } from '../settings/service.js'
 import { assertHifdhClass, dayFlags, loadProgress, logLevel, studentWithAccess } from './service.js'
 
@@ -40,7 +41,7 @@ function groupFilter(groupId: string | undefined, nextParam: number): { sql: str
 async function editableOn(user: SessionUser, date: string): Promise<boolean> {
   const today = todayISO()
   if (date > today) return false
-  if (user.role === 'admin') return true
+  if (seesAllClasses(user)) return true
   const { teacherAttendanceEditDays } = await getSetting('permissions')
   return diffDays(today, date) <= teacherAttendanceEditDays
 }
@@ -57,7 +58,7 @@ async function assertEditable(user: SessionUser, date: string) {
 
 hifdhRouter.get('/config', async (req, res) => {
   const [cfg, perms, scoring] = await Promise.all([getSetting('hifdh'), getSetting('permissions'), getSetting('hifdhScoring')])
-  res.json({ ...cfg, canManage: req.user!.role === 'admin', teacherEditDays: perms.teacherAttendanceEditDays, scoring })
+  res.json({ ...cfg, canManage: can(req.user!, 'settings.manage'), teacherEditDays: perms.teacherAttendanceEditDays, scoring })
 })
 
 // ───────────────────────── Daily sheet ─────────────────────────
@@ -92,7 +93,13 @@ const sheetSchema = z.object({
         murajaca: entrySchema.nullable().optional(),
         /** A subac taken today, recorded with the lesson. */
         subac: z
-          .object({ slot: z.enum(['am', 'pm']), juz: z.coerce.number().int().min(1).max(30), mistakes: z.coerce.number().int().min(0).max(100) })
+          .object({
+            slot: z.enum(['am', 'pm']),
+            /** Recited from this surah to that one (whole surahs). */
+            surahFrom: z.coerce.number().int().min(1).max(114),
+            surahTo: z.coerce.number().int().min(1).max(114),
+            mistakes: z.coerce.number().int().min(0).max(100),
+          })
           .optional(),
       }),
     )
@@ -136,7 +143,7 @@ hifdhRouter.get('/sheet', async (req, res) => {
     loadProgress(ids, cfg, todayISO()),
     ids.length
       ? many(
-          `SELECT r.student_id, r.mistakes, se.slot, se.juz_from, se.juz_to, se.base_points
+          `SELECT r.student_id, r.mistakes, se.slot, se.juz_from, se.juz_to, se.surah_from, se.surah_to, se.base_points
              FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
             WHERE r.student_id = ANY($1::int[]) AND se.session_date = $2 ORDER BY se.id DESC`,
           [ids, date],
@@ -145,7 +152,7 @@ hifdhRouter.get('/sheet', async (req, res) => {
   ])
   const subacOf = (id: number, slot: 'am' | 'pm') => {
     const r = subacs.find((x: any) => x.student_id === id && x.slot === slot)
-    return r ? { juzFrom: r.juz_from, juzTo: r.juz_to, mistakes: r.mistakes, points: Math.max(0, r.base_points - r.mistakes), basePoints: r.base_points } : null
+    return r ? { juzFrom: r.juz_from, juzTo: r.juz_to, surahFrom: r.surah_from, surahTo: r.surah_to, mistakes: r.mistakes, points: Math.max(0, r.base_points - r.mistakes), basePoints: r.base_points } : null
   }
 
   const wd = weekday(date)
@@ -256,7 +263,8 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
         saved++
       }
       if (r.subac) {
-        const { slot, juz, mistakes } = r.subac
+        const { slot, surahFrom, surahTo, mistakes } = r.subac
+        const { juzFrom, juzTo } = subacJuz(surahFrom, surahTo)
         const done = await one(
           `SELECT 1 FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
             WHERE r.student_id = $1 AND se.session_date = $2 AND se.slot = $3`,
@@ -264,17 +272,18 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
           c,
         )
         if (done) throw badRequest(`${st.full_name}: this subac is already recorded`)
-        // Children tested on the same juz in the same slot share one session, so they are ranked together.
+        // Children tested on the same surahs in the same slot share one session, so they are ranked together.
         const session =
           (await one<{ id: number }>(
             `SELECT id FROM hifdh_subac_sessions
-              WHERE class_id = $1 AND session_date = $2 AND slot = $3 AND juz_from = $4 AND juz_to = $4 AND group_id IS NULL AND base_points = $5 ORDER BY id LIMIT 1`,
-            [d.classId, d.date, slot, juz, SUBAC_POINTS],
+              WHERE class_id = $1 AND session_date = $2 AND slot = $3 AND surah_from = $4 AND surah_to = $5 AND group_id IS NULL AND base_points = $6 ORDER BY id LIMIT 1`,
+            [d.classId, d.date, slot, surahFrom, surahTo, SUBAC_POINTS],
             c,
           )) ??
           (await one<{ id: number }>(
-            'INSERT INTO hifdh_subac_sessions (class_id, session_date, juz_from, juz_to, base_points, slot, created_by) VALUES ($1,$2,$4,$4,$5,$3,$6) RETURNING id',
-            [d.classId, d.date, slot, juz, SUBAC_POINTS, req.user!.id],
+            `INSERT INTO hifdh_subac_sessions (class_id, session_date, slot, juz_from, juz_to, surah_from, surah_to, base_points, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+            [d.classId, d.date, slot, juzFrom, juzTo, surahFrom, surahTo, SUBAC_POINTS, req.user!.id],
             c,
           ))
         await c.query('INSERT INTO hifdh_subac_results (session_id, student_id, mistakes) VALUES ($1,$2,$3)', [session!.id, r.studentId, mistakes])
@@ -509,7 +518,7 @@ hifdhRouter.get('/student/:id', async (req, res) => {
     many<{ attendance_date: string }>(`SELECT attendance_date FROM attendance_records WHERE student_id = $1 AND status IN ('absent','excused')`, [id]),
     many(`SELECT level_id, level_name, started_on, lines_at_start FROM hifdh_level_log WHERE student_id = $1 ORDER BY started_on DESC, id DESC LIMIT 20`, [id]),
     many(
-      `SELECT se.id, se.session_date, se.juz_from, se.juz_to, se.base_points, r.mistakes,
+      `SELECT se.id, se.session_date, se.juz_from, se.juz_to, se.surah_from, se.surah_to, se.base_points, r.mistakes,
               1 + (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id AND r2.mistakes < r.mistakes)::int AS rank,
               (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id)::int AS participants
          FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
@@ -552,9 +561,9 @@ hifdhRouter.get('/student/:id', async (req, res) => {
     juzMap,
     series,
     levelLog: levelLog.map((l: any) => ({ levelId: l.level_id, levelName: l.level_name, startedOn: l.started_on, linesAtStart: l.lines_at_start })),
-    subac: subac.map((x: any) => ({ id: x.id, date: x.session_date, juzFrom: x.juz_from, juzTo: x.juz_to, basePoints: x.base_points, mistakes: x.mistakes, rank: x.rank, participants: x.participants })),
+    subac: subac.map((x: any) => ({ id: x.id, date: x.session_date, juzFrom: x.juz_from, juzTo: x.juz_to, surahFrom: x.surah_from, surahTo: x.surah_to, basePoints: x.base_points, mistakes: x.mistakes, rank: x.rank, participants: x.participants })),
     entries: entries.map((e: any) => ({ date: e.entry_date, kind: e.kind, ...mapEntry(e), recordedBy: e.recorded_by_name })),
     exams: exams.map((e: any) => ({ date: e.exam_date, score: e.score, scope: e.scope, note: e.note, rank: e.rank, participants: e.participants })),
-    canWrite: req.user!.role === 'admin' || (await one('SELECT 1 FROM class_teachers WHERE class_id = $1 AND teacher_id = $2', [s.class_id, req.user!.id])) !== null,
+    canWrite: can(req.user!, 'hifdh.write') && (seesAllClasses(req.user!) || (await one('SELECT 1 FROM class_teachers WHERE class_id = $1 AND teacher_id = $2', [s.class_id, req.user!.id])) !== null),
   })
 })

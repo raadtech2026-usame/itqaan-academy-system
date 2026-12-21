@@ -1,6 +1,7 @@
 import { BadgeCheck, CircleDashed, KeyRound, Pencil, Phone, Plus, ShieldCheck, UsersRound } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { STAFF_POSITIONS, type StaffPosition } from '@shared/constants'
+import { initialPermissions, PermissionBadges, PermissionEditor, type LoginRole } from '../components/PermissionEditor'
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Segmented, Spinner, Switch } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -20,7 +21,8 @@ interface StaffRow {
   notes: string | null
   user_id: number | null
   username: string | null
-  role: 'admin' | 'teacher' | null
+  role: LoginRole | null
+  permissions: string[] | null
   login_active: boolean | null
   last_login_at: string | null
   classes: { id: number; name: string }[]
@@ -125,14 +127,17 @@ export default function Staff() {
               <div className="mt-3 text-xs text-slate-500">
                 {s.user_id ? (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={s.role === 'admin' ? 'burgundy' : 'green'} icon={s.role === 'admin' ? <ShieldCheck className="h-3 w-3" /> : undefined}>
-                      @{s.username} · {t(s.role === 'admin' ? 'role.admin' : 'role.teacher')}
+                    <Badge tone={s.role === 'admin' ? 'burgundy' : s.role === 'manager' ? 'amber' : 'green'} icon={s.role !== 'teacher' ? <ShieldCheck className="h-3 w-3" /> : undefined}>
+                      @{s.username} · {t(`role.${s.role ?? 'teacher'}`)}
                     </Badge>
                     {!s.login_active && <Badge tone="red">{t('staff.loginOff')}</Badge>}
                     {s.login_active && <span>{t('teachers.lastLogin')}: {s.last_login_at ? relativeTime(s.last_login_at, lang) : t('teachers.never')}</span>}
                   </div>
                 ) : (
                   <span>{t('staff.noLogin')}</span>
+                )}
+                {s.user_id && s.login_active && s.role && s.role !== 'admin' && (
+                  <div className="mt-2"><PermissionBadges role={s.role} permissions={s.permissions} /></div>
                 )}
                 {s.role === 'teacher' && s.classes.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">{s.classes.map((c) => <Badge key={c.id} tone="amber">{c.name}</Badge>)}</div>
@@ -141,7 +146,7 @@ export default function Staff() {
               </div>
 
               <div className="mt-auto flex justify-end gap-1 border-t border-slate-100 pt-3">
-                {s.user_id && s.login_active && (
+                {s.user_id && s.login_active && (me?.role === 'admin' || s.role !== 'admin') && (
                   <Button size="sm" variant="ghost" icon={<KeyRound className="h-3.5 w-3.5" />} onClick={() => setResetting(s)}>{t('teachers.resetPassword')}</Button>
                 )}
                 <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(s)}>{t('common.edit')}</Button>
@@ -174,7 +179,7 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
 }) {
   const { t } = useT()
   const toast = useToast()
-  const { app } = useAuth()
+  const { app, user: me } = useAuth()
   const [f, setF] = useState({
     fullName: staff?.full_name ?? '',
     position: staff?.position ?? ('teacher' as StaffPosition),
@@ -188,7 +193,8 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
   const [login, setLogin] = useState({
     enabled: staff ? Boolean(staff.user_id && staff.login_active) : true,
     username: staff?.username ?? '',
-    role: (staff?.role ?? 'teacher') as 'admin' | 'teacher',
+    role: (staff?.role ?? 'teacher') as LoginRole,
+    permissions: initialPermissions(staff?.role ?? 'teacher', staff?.permissions),
     password: '',
     mustChangePassword: true,
     classIds: staff?.classes.map((c) => c.id) ?? [],
@@ -201,8 +207,19 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
   function choosePosition(p: StaffPosition) {
     setF((x) => ({ ...x, position: p }))
     // Teachers and admins usually need a login; cooks, drivers… usually don't.
-    if (!staff) setLogin((l) => ({ ...l, enabled: p === 'teacher' || p === 'admin', role: p === 'admin' ? 'admin' : 'teacher' }))
+    if (!staff) {
+      const role: LoginRole = p === 'admin' ? (me?.role === 'admin' ? 'admin' : 'manager') : 'teacher'
+      setLogin((l) => ({ ...l, enabled: p === 'teacher' || p === 'admin', role, permissions: initialPermissions(role, null) }))
+    }
   }
+
+  /** A new role starts from its default ticks (a manager's from nothing, or the pages they had). */
+  function chooseRole(role: LoginRole) {
+    if (isSelf || role === login.role) return
+    const permissions = role === 'teacher' ? initialPermissions('teacher', null) : role === 'manager' && staff?.role === 'manager' ? initialPermissions('manager', staff.permissions) : []
+    setLogin({ ...login, role, permissions })
+  }
+  const adminTarget = staff?.role === 'admin' && me?.role !== 'admin'
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -219,6 +236,7 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
         ...login,
         username: login.username || undefined,
         password: login.password || undefined,
+        permissions: login.role === 'admin' ? null : login.permissions,
       },
     }
     try {
@@ -287,19 +305,30 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
           />
           {login.enabled && (
             <div className="mt-4 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
                 <Field label={t('teachers.username')} required error={errors['login.username'] ?? errors.username}>
                   <input className="input" autoCapitalize="none" spellCheck={false} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value.replace(/\s/g, '') })} />
                 </Field>
                 <Field label={t('teachers.role')}>
-                  <Segmented
-                    value={login.role}
-                    onChange={(v) => !isSelf && setLogin({ ...login, role: v })}
-                    options={[{ value: 'teacher', label: t('role.teacher') }, { value: 'admin', label: t('role.admin') }]}
-                  />
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1" role="radiogroup" aria-label={t('teachers.role')}>
+                    {(['teacher', 'manager', ...(me?.role === 'admin' || adminTarget ? ['admin'] : [])] as LoginRole[]).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        role="radio"
+                        aria-checked={login.role === r}
+                        disabled={(isSelf || adminTarget) && login.role !== r}
+                        onClick={() => !adminTarget && chooseRole(r)}
+                        className={`rounded-lg px-2 py-2 text-xs font-semibold leading-tight transition sm:text-sm ${login.role === r ? 'bg-white text-burgundy-800 shadow-sm' : 'text-slate-600 hover:text-charcoal-900 disabled:opacity-40'}`}
+                      >
+                        {t(`role.${r}`)}
+                      </button>
+                    ))}
+                  </div>
                 </Field>
               </div>
-              <p className="text-xs text-slate-500">{login.role === 'admin' ? t('teachers.adminNote') : t('teachers.teacherNote')}</p>
+              {login.role === 'admin' && <p className="text-xs text-slate-500">{t('teachers.adminNote')}</p>}
+              {adminTarget && <Alert tone="amber">{t('perm.adminOnly')}</Alert>}
               {needsPassword && (
                 <div className="grid gap-4 rounded-xl bg-cream-50 p-4 sm:grid-cols-2">
                   <Field label={t('teachers.password')} required error={errors['login.password']} hint={t('pw.rules')}>
@@ -308,6 +337,11 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
                   <div className="flex items-end pb-2">
                     <Switch checked={login.mustChangePassword} onChange={(v) => setLogin({ ...login, mustChangePassword: v })} label={t('teachers.mustChange')} />
                   </div>
+                </div>
+              )}
+              {login.role !== 'admin' && (
+                <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
+                  <PermissionEditor role={login.role} value={login.permissions} disabled={isSelf} onChange={(permissions) => setLogin({ ...login, permissions })} />
                 </div>
               )}
               {login.role === 'teacher' && (

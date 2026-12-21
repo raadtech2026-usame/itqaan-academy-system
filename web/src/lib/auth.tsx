@@ -5,7 +5,7 @@ export interface User {
   id: number
   username: string
   fullName: string
-  role: 'admin' | 'teacher'
+  role: 'admin' | 'manager' | 'teacher'
   phone: string | null
   mustChangePassword: boolean
   permissions: string[]
@@ -34,7 +34,8 @@ interface AuthState {
   logout: () => Promise<void>
   setUser: (u: User) => void
   refreshApp: () => Promise<void>
-  can: (permission: string) => boolean
+  /** A list means "any of these". */
+  can: (permission: string | readonly string[]) => boolean
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -84,7 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const can = useCallback(
-    (p: string) => Boolean(user && (user.permissions.includes('*') || user.permissions.includes(p))),
+    (p: string | readonly string[]) =>
+      Boolean(user && (user.permissions.includes('*') || (typeof p === 'string' ? [p] : p).some((x) => user.permissions.includes(x)))),
     [user],
   )
 

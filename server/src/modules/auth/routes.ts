@@ -6,6 +6,7 @@ import { one, query } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { badRequest, unauthorized } from '../../lib/errors.js'
 import { clearSession, issueSession, requireAuth } from './middleware.js'
+import type { Role } from '../../../../shared/constants.js'
 import { permissionsFor } from './permissions.js'
 
 export const authRouter = Router()
@@ -35,7 +36,7 @@ const loginSchema = z.object({
   password: z.string().min(1).max(128),
 })
 
-function publicUser(u: { id: number; username: string; full_name: string; role: 'admin' | 'teacher'; must_change_password: boolean; phone?: string | null }) {
+function publicUser(u: { id: number; username: string; full_name: string; role: Role; must_change_password: boolean; phone?: string | null; permissions?: string[] | null }) {
   return {
     id: u.id,
     username: u.username,
@@ -43,14 +44,14 @@ function publicUser(u: { id: number; username: string; full_name: string; role: 
     role: u.role,
     phone: u.phone ?? null,
     mustChangePassword: u.must_change_password,
-    permissions: permissionsFor(u.role),
+    permissions: permissionsFor(u.role, u.permissions),
   }
 }
 
 authRouter.post('/login', loginLimiter, async (req, res) => {
   const { username, password } = loginSchema.parse(req.body)
   const user = await one(
-    `SELECT id, username, full_name, role, phone, password_hash, is_active, token_version, must_change_password
+    `SELECT id, username, full_name, role, phone, password_hash, is_active, token_version, must_change_password, permissions
        FROM users WHERE lower(username) = lower($1)`,
     [username],
   )
@@ -70,7 +71,7 @@ authRouter.post('/logout', (req, res) => {
 })
 
 authRouter.get('/me', requireAuth, async (req, res) => {
-  const u = await one('SELECT id, username, full_name, role, phone, must_change_password FROM users WHERE id = $1', [req.user!.id])
+  const u = await one('SELECT id, username, full_name, role, phone, must_change_password, permissions FROM users WHERE id = $1', [req.user!.id])
   res.json({ user: publicUser(u) })
 })
 
@@ -88,7 +89,7 @@ authRouter.post('/change-password', requireAuth, async (req, res) => {
   if (currentPassword === newPassword) throw badRequest('New password must be different')
   const updated = await one(
     `UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = token_version + 1, updated_at = now()
-      WHERE id = $2 RETURNING id, username, full_name, role, phone, token_version, must_change_password`,
+      WHERE id = $2 RETURNING id, username, full_name, role, phone, token_version, must_change_password, permissions`,
     [await hashPassword(newPassword), req.user!.id],
   )
   await logActivity({ userId: req.user!.id, action: 'auth.password_change', entity: 'user', entityId: req.user!.id, summary: 'Changed own password' })

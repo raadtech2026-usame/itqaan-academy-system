@@ -7,6 +7,7 @@ import { conflict, notFound } from '../../lib/errors.js'
 import { money, optionalText, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { classScope } from '../auth/scope.js'
+import { can } from '../auth/permissions.js'
 
 export const classesRouter = Router()
 classesRouter.use(requireAuth)
@@ -28,7 +29,7 @@ const classSchema = z.object({
 /** Lists classes with student counts, teachers and today's attendance completion. */
 classesRouter.get('/', requirePermission('classes.read'), async (req, res) => {
   const scope = await classScope(req.user!)
-  const includeInactive = req.query.all === '1' && req.user!.role === 'admin'
+  const includeInactive = req.query.all === '1' && can(req.user!, 'classes.write')
   const rows = await many(
     `SELECT c.id, c.name, c.level, c.age_range, c.room, c.capacity, c.default_tuition, c.is_active, c.hifdh_enabled, c.sort_order,
             (SELECT count(*)::int FROM students s WHERE s.class_id = c.id AND s.status = 'active') AS student_count,

@@ -537,3 +537,10 @@ export function weekStartOf(isoDate: string): string {
 }
 /** Days after the week's Saturday for a JS weekday (Sat = 0 … Fri = 6). */
 export const weekOffset = (weekday: number): number => (weekday + 1) % 7
+
+/** The juz a subac over whole surahs touches (the surahs may be given in either order). */
+export function subacJuz(surahFrom: number, surahTo: number): { juzFrom: number; juzTo: number } {
+  const lo = Math.min(surahFrom, surahTo)
+  const hi = Math.max(surahFrom, surahTo)
+  return { juzFrom: juzOfAyah(lo, 1), juzTo: juzOfAyah(hi, SURAHS[hi - 1].ayahs) }
+}

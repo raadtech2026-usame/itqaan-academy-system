@@ -1,9 +1,11 @@
 import { Frown, Medal, Minus, Pencil, Play, Plus, Save, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { surahChoices, type JuzOrder } from '@shared/hifdh'
+import { SubacSurahs } from './SubacSurahs'
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Spinner } from '../ui'
 import { api, ApiError } from '../../lib/api'
 import { date, todayISO } from '../../lib/format'
-import { useJuzLabel } from '../../lib/hifdh'
+import { subacRangeText, useJuzLabel } from '../../lib/hifdh'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { useToast } from '../../lib/toast'
@@ -24,6 +26,8 @@ interface SubacSession {
   date: string
   juzFrom: number
   juzTo: number
+  surahFrom: number | null
+  surahTo: number | null
   basePoints: number
   slot: 'am' | 'pm'
   note: string | null
@@ -41,7 +45,7 @@ interface ClassStudent {
  * Subac: the children recite an ayah each in turn; the teacher taps "+ Mistake" on a child's name
  * for every error, then saves. The results show the best and the weakest.
  */
-export function Subac({ classId, groupId, canWrite }: { classId: string; groupId: string; canWrite: boolean }) {
+export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: string; groupId: string; juzOrder: JuzOrder; canWrite: boolean }) {
   const { t, lang } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
@@ -64,6 +68,7 @@ export function Subac({ classId, groupId, canWrite }: { classId: string; groupId
       <Runner
         classId={classId}
         groupId={gid}
+        juzOrder={juzOrder}
         session={running === 'new' ? null : running}
         onClose={() => setRunning(null)}
         onSaved={() => { setRunning(null); sessions.reload() }}
@@ -90,7 +95,7 @@ export function Subac({ classId, groupId, canWrite }: { classId: string; groupId
           {sessions.data.map((s) => (
             <Card
               key={s.id}
-              title={`${date(s.date, lang)} · ${t(`sb.slot.${s.slot}` as never)} · ${s.juzFrom === s.juzTo ? juzLabel(s.juzFrom) : `${juzLabel(s.juzFrom)} → ${juzLabel(s.juzTo)}`}`}
+              title={`${date(s.date, lang)} · ${t(`sb.slot.${s.slot}` as never)} · ${subacRangeText(s, juzLabel)}`}
               subtitle={[s.groupName, s.createdBy].filter(Boolean).join(' · ') || undefined}
               actions={
                 canWrite ? (
@@ -122,14 +127,15 @@ export function Subac({ classId, groupId, canWrite }: { classId: string; groupId
   )
 }
 
-function Runner({ classId, groupId, session, onClose, onSaved }: { classId: string; groupId?: string; session: SubacSession | null; onClose: () => void; onSaved: () => void }) {
+function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { classId: string; groupId?: string; juzOrder: JuzOrder; session: SubacSession | null; onClose: () => void; onSaved: () => void }) {
   const { t } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
   const students = useApi<ClassStudent[]>('/hifdh/subac/students', { classId, groupId })
   const [day, setDay] = useState(session?.date ?? todayISO())
-  const [juzFrom, setJuzFrom] = useState(session?.juzFrom ?? 30)
-  const [juzTo, setJuzTo] = useState(session?.juzTo ?? 30)
+  /** Every surah in memorisation order (An-Naas first). */
+  const order = useMemo(() => surahChoices(juzOrder, null).map((c) => c.surah), [juzOrder])
+  const [surahs, setSurahs] = useState<{ from: number | ''; to: number | '' }>({ from: session?.surahFrom ?? order[0] ?? '', to: session?.surahTo ?? order[0] ?? '' })
   const [base, setBase] = useState(String(session?.basePoints ?? 5))
   const [slot, setSlot] = useState<'am' | 'pm'>(session?.slot ?? 'am')
   const [picked, setPicked] = useState<Set<number>>(new Set(session?.results.map((r) => r.studentId) ?? []))
@@ -144,22 +150,20 @@ function Runner({ classId, groupId, session, onClose, onSaved }: { classId: stri
   }, [students.data, session])
 
   const toggle = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const lo = Math.min(juzFrom, juzTo)
-  const hi = Math.max(juzFrom, juzTo)
   const basePts = Number(base) || 5
   const list = (students.data ?? []).filter((s) => picked.has(s.id))
-  const juzOptions = Array.from({ length: 30 }, (_, i) => 30 - i)
 
   async function save() {
     if (!list.length) return toast(t('sb.pickStudents'), 'error')
+    if (!surahs.from || !surahs.to) return toast(t('sb.pickSurahs'), 'error')
     setBusy(true)
     try {
       const body = {
         classId: Number(classId),
         groupId: groupId ? Number(groupId) : null,
         date: day,
-        juzFrom: lo,
-        juzTo: hi,
+        surahFrom: surahs.from,
+        surahTo: surahs.to,
         basePoints: basePts,
         slot,
         results: list.map((s) => ({ studentId: s.id, mistakes: mistakes[s.id] ?? 0 })),
@@ -188,16 +192,7 @@ function Runner({ classId, groupId, session, onClose, onSaved }: { classId: stri
               <option value="pm">{t('sb.slot.pm')}</option>
             </select>
           </Field>
-          <Field label={t('lv.juzFrom')}>
-            <select className="input" value={juzFrom} onChange={(e) => setJuzFrom(Number(e.target.value))}>
-              {juzOptions.map((j) => <option key={j} value={j}>{juzLabel(j)}</option>)}
-            </select>
-          </Field>
-          <Field label={t('lv.juzTo')}>
-            <select className="input" value={juzTo} onChange={(e) => setJuzTo(Number(e.target.value))}>
-              {juzOptions.map((j) => <option key={j} value={j}>{juzLabel(j)}</option>)}
-            </select>
-          </Field>
+          <SubacSurahs order={order} from={surahs.from} to={surahs.to} onChange={setSurahs} />
           <Field label={t('sb.base')}>
             <input className="input" inputMode="numeric" value={base} onChange={(e) => setBase(e.target.value.replace(/\D/g, '').slice(0, 3))} />
           </Field>
@@ -232,7 +227,7 @@ function Runner({ classId, groupId, session, onClose, onSaved }: { classId: stri
   return (
     <div className="space-y-4 pb-24">
       <Card
-        title={`${juzLo(lo, hi, juzLabel)} · ${day}`}
+        title={`${surahs.from && surahs.to ? subacRangeText({ surahFrom: surahs.from, surahTo: surahs.to, juzFrom: 0, juzTo: 0 }, juzLabel) : ''} · ${day}`}
         subtitle={t('sb.running')}
         actions={<Button variant="ghost" size="sm" icon={<X className="h-4 w-4" />} onClick={onClose}>{t('sb.cancel')}</Button>}
       >
@@ -262,4 +257,3 @@ function Runner({ classId, groupId, session, onClose, onSaved }: { classId: stri
   )
 }
 
-const juzLo = (lo: number, hi: number, label: (n: number) => string) => (lo === hi ? label(lo) : `${label(lo)} → ${label(hi)}`)

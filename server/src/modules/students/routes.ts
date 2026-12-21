@@ -6,7 +6,8 @@ import { addDays, todayISO } from '../../lib/dates.js'
 import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, optionalText, pagination, parseId, phone } from '../../lib/validate.js'
 import { requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
-import { classScope } from '../auth/scope.js'
+import { assertClassAccess, classScope } from '../auth/scope.js'
+import { can, seesAllClasses } from '../auth/permissions.js'
 import { createInvoiceForStudent, feePlanSchema, getFeePlan, periodSchema, recordPayment, upsertFeePlan } from '../fees/service.js'
 import { getSetting, listEnrollmentFields, validateCustomFields } from '../settings/service.js'
 import { TEMPERAMENTS } from '../../../../shared/constants.js'
@@ -138,11 +139,21 @@ async function checkCustomFields(input: Record<string, unknown> | undefined, db:
   return values
 }
 
+/** A teacher who was given enrollment / editing may only work on children of their own classes. */
+async function assertStudentClass(user: SessionUser, classId: number | null, db: Queryable) {
+  if (seesAllClasses(user)) return
+  if (classId === null) throw forbidden('This student has no class')
+  await assertClassAccess(user, classId, db)
+}
+
 // ───────────── Enrollment (Diiwaangelin) ─────────────
 
-studentsRouter.post('/enroll', requirePermission('students.write', 'fees.write'), async (req, res) => {
+// The fee plan and first invoice are part of enrolling; taking money at the desk needs the fees permission.
+studentsRouter.post('/enroll', requirePermission('students.write'), async (req, res) => {
   const d = enrollSchema.parse(req.body)
+  if (d.payment && d.payment.amount > 0 && !can(req.user!, 'fees.write')) throw forbidden('You are not allowed to record payments')
   const result = await tx(async (c) => {
+    await assertStudentClass(req.user!, d.student.classId, c)
     const cls = await assertActiveClass(c, d.student.classId)
     const customFields = await checkCustomFields(d.student.customFields, c)
     const admissionNo = await nextAdmissionNo(c)
@@ -208,9 +219,10 @@ const listSchema = pagination.extend({
 })
 
 async function teacherVisibility(user: SessionUser) {
-  if (user.role === 'admin') return { contact: true, medical: true, financial: true }
+  const financial = can(user, 'fees.read')
+  if (seesAllClasses(user)) return { contact: true, medical: true, financial }
   const p = await getSetting('permissions')
-  return { contact: p.teacherCanViewGuardianContact, medical: p.teacherCanViewMedicalNotes, financial: false }
+  return { contact: p.teacherCanViewGuardianContact, medical: p.teacherCanViewMedicalNotes, financial }
 }
 
 studentsRouter.get('/', async (req, res) => {
@@ -361,7 +373,11 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
   const row = await tx(async (c) => {
     const existing = await one('SELECT class_id, guardian_id FROM students WHERE id = $1', [id], c)
     if (!existing) throw notFound('Student')
-    if (existing.class_id !== s.classId) await assertActiveClass(c, s.classId)
+    await assertStudentClass(req.user!, existing.class_id, c)
+    if (existing.class_id !== s.classId) {
+      await assertStudentClass(req.user!, s.classId, c)
+      await assertActiveClass(c, s.classId)
+    }
     const customFields = await checkCustomFields(s.customFields, c)
     // Editing the parent here updates the family record, so every sibling shows the same details.
     const guardianId = await upsertGuardian(c, { ...s, guardianId: s.guardianId ?? existing.guardian_id })
@@ -390,6 +406,9 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
 studentsRouter.patch('/:id/status', requirePermission('students.write'), async (req, res) => {
   const id = parseId(req.params.id)
   const { status } = z.object({ status: z.enum(['active', 'inactive', 'graduated', 'withdrawn']) }).parse(req.body)
+  const cur = await one<{ class_id: number | null }>('SELECT class_id FROM students WHERE id = ', [id])
+  if (!cur) throw notFound('Student')
+  await assertStudentClass(req.user!, cur.class_id, pool)
   const r = await one('UPDATE students SET status=$1, updated_at=now() WHERE id=$2 RETURNING full_name', [status, id])
   if (!r) throw notFound('Student')
   await logActivity({ userId: req.user!.id, action: 'student.status', entity: 'student', entityId: id, summary: `${r.full_name} → ${status}` })

@@ -233,3 +233,14 @@ export function DayChips({ value, onChange, disabled }: { value: number[]; onCha
     </div>
   )
 }
+
+/** Where a subac went: "An-Naas → Al-Fiil" (older subacs were by juz). */
+export function subacRangeText(
+  x: { surahFrom?: number | null; surahTo?: number | null; juzFrom: number; juzTo: number },
+  juzLabel: (n: number) => string,
+): string {
+  if (x.surahFrom && x.surahTo) {
+    return x.surahFrom === x.surahTo ? SURAHS[x.surahFrom - 1].name : `${SURAHS[x.surahFrom - 1].name} → ${SURAHS[x.surahTo - 1].name}`
+  }
+  return x.juzFrom === x.juzTo ? juzLabel(x.juzFrom) : `${juzLabel(x.juzFrom)} → ${juzLabel(x.juzTo)}`
+}
