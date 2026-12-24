@@ -26,6 +26,8 @@ export function createApp() {
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           // The Website page previews pictures that live on the public website.
           imgSrc: ["'self'", 'data:', 'blob:', 'https://itqaanacademy.com'],
+          // …and its video. blob: checks a video in the browser before it is uploaded.
+          mediaSrc: ["'self'", 'blob:', 'https://itqaanacademy.com'],
           connectSrc: ["'self'"],
           // PDF previews: the report is generated in the browser and shown from a blob: URL.
           frameSrc: ["'self'", 'blob:'],

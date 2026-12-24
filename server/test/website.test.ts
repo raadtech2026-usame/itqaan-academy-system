@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WEBSITE_DEFAULTS, mediaId, mergeWebsite } from '../../shared/website.js'
+import { parseByteRange } from '../src/lib/range.js'
 import { websiteSchema } from '../src/modules/website/schema.js'
 
 describe('website content', () => {
@@ -32,5 +33,29 @@ describe('website content', () => {
     expect(ok('http://example.com/a.jpg')).toBe(false)
     expect(mediaId('media:7')).toBe(7)
     expect(mediaId('/images/x.jpg')).toBeNull()
+  })
+
+  it('the hero video can be the site video, an upload or nothing, and older saved content gets the default', () => {
+    const ok = (video: string) => websiteSchema.shape.hero.shape.video.safeParse(video).success
+    expect(ok('/videos/hero.mp4')).toBe(true)
+    expect(ok('media:3')).toBe(true)
+    expect(ok('')).toBe(true)
+    expect(ok('javascript:alert(1)')).toBe(false)
+    expect(mergeWebsite({ hero: { title: 'Saved before videos existed' } }).hero.video).toBe('/videos/hero.mp4')
+    expect(mergeWebsite({ hero: { video: '' } }).hero.video).toBe('')
+  })
+})
+
+describe('parseByteRange', () => {
+  it('reads the forms browsers send', () => {
+    expect(parseByteRange('bytes=0-', 100)).toEqual({ start: 0, end: 99 })
+    expect(parseByteRange('bytes=0-1', 100)).toEqual({ start: 0, end: 1 })
+    expect(parseByteRange('bytes=90-500', 100)).toEqual({ start: 90, end: 99 })
+    expect(parseByteRange('bytes=-10', 100)).toEqual({ start: 90, end: 99 })
+  })
+  it('sends everything without a usable range and rejects one past the end', () => {
+    for (const h of [undefined, '', 'bytes=-', 'bytes=5-2', 'bytes=0-1,5-6', 'items=0-1']) expect(parseByteRange(h, 100)).toBeNull()
+    expect(parseByteRange('bytes=100-', 100)).toBe('invalid')
+    expect(parseByteRange('bytes=-0', 100)).toBe('invalid')
   })
 })

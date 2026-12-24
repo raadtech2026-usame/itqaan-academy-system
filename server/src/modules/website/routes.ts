@@ -1,9 +1,10 @@
 import express, { Router, type Response } from 'express'
 import { z } from 'zod'
-import { mergeWebsite } from '../../../../shared/website.js'
+import { VIDEO_MAX_BYTES, mergeWebsite } from '../../../../shared/website.js'
 import { many, one, query } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { badRequest, notFound } from '../../lib/errors.js'
+import { parseByteRange } from '../../lib/range.js'
 import { parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { websiteSchema } from './schema.js'
@@ -36,11 +37,31 @@ publicRouter.get('/website', async (_req, res) => {
 
 publicRouter.get('/media/:id', async (req, res) => {
   allowPublic(res)
-  const row = await one<{ mime: string; data: Buffer }>('SELECT mime, data FROM website_media WHERE id = $1', [parseId(req.params.id)])
+  const id = parseId(req.params.id)
+  const row = await one<{ mime: string; bytes: number }>('SELECT mime, bytes FROM website_media WHERE id = $1', [id])
   if (!row) throw notFound('Image')
+  res.set('Accept-Ranges', 'bytes')
+  const range = parseByteRange(req.get('range'), row.bytes)
+  if (range === 'invalid') {
+    res.status(416).set('Content-Range', `bytes */${row.bytes}`).end()
+    return
+  }
+  const { start, end } = range ?? { start: 0, end: row.bytes - 1 }
+  const part = await one<{ data: Buffer }>('SELECT substring(data FROM $2::int FOR $3::int) AS data FROM website_media WHERE id = $1', [
+    id,
+    start + 1,
+    end - start + 1,
+  ])
+  if (!part) throw notFound('Image')
   // An id never changes its picture (a new upload gets a new id), so it can be cached for good.
   res.set('Cache-Control', 'public, max-age=31536000, immutable')
-  res.type(row.mime).send(row.data)
+  res.type(row.mime)
+  if (range) {
+    // end() rather than send(): send() could turn a partial answer into a 304.
+    res.status(206).set({ 'Content-Range': `bytes ${start}-${end}/${row.bytes}`, 'Content-Length': String(part.data.length) }).end(part.data)
+    return
+  }
+  res.send(part.data)
 })
 
 // ───────────── Admin (Website page) ─────────────
@@ -101,10 +122,36 @@ websiteRouter.post('/media', express.json({ limit: '8mb' }), async (req, res) =>
   res.status(201).json({ id: row!.id, ref: `media:${row!.id}` })
 })
 
+const VIDEO_SIGNATURES: Record<string, (b: Buffer) => boolean> = {
+  'video/mp4': (b) => b.subarray(4, 8).toString('ascii') === 'ftyp',
+  'video/webm': (b) => b.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])),
+}
+
+const videoQuery = z.object({
+  name: z.string().trim().max(200).default(''),
+  width: z.coerce.number().int().positive().max(10000).optional(),
+  height: z.coerce.number().int().positive().max(10000).optional(),
+})
+
+/** The body is the video file itself (base64 JSON would add a third to an already large upload). */
+websiteRouter.post('/media/video', express.raw({ type: Object.keys(VIDEO_SIGNATURES), limit: VIDEO_MAX_BYTES }), async (req, res) => {
+  const { name, width, height } = videoQuery.parse(req.query)
+  const mime = (req.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+  const buf: unknown = req.body
+  if (!VIDEO_SIGNATURES[mime] || !Buffer.isBuffer(buf)) throw badRequest('Only MP4 or WebM videos can be uploaded')
+  if (!VIDEO_SIGNATURES[mime](buf)) throw badRequest('The file is not a valid video')
+  const row = await one<{ id: number }>(
+    'INSERT INTO website_media (mime, data, bytes, width, height, name, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+    [mime, buf, buf.length, width ?? null, height ?? null, name, req.user!.id],
+  )
+  await logActivity({ userId: req.user!.id, action: 'website.media.upload', entity: 'website', summary: `Uploaded video ${name || row!.id}` })
+  res.status(201).json({ id: row!.id, ref: `media:${row!.id}` })
+})
+
 websiteRouter.delete('/media/:id', async (req, res) => {
   const id = parseId(req.params.id)
   const { content } = await loadContent()
-  if (JSON.stringify(content).includes(`"media:${id}"`)) throw badRequest('This picture is used on the website. Replace it there first.')
+  if (JSON.stringify(content).includes(`"media:${id}"`)) throw badRequest('This file is used on the website. Replace it there first.')
   const r = await query('DELETE FROM website_media WHERE id = $1', [id])
   if (!r.rowCount) throw notFound('Image')
   res.status(204).end()

@@ -37,11 +37,12 @@ import {
   UserPlus,
   Users,
   Utensils,
+  Video,
   Volume2,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { WEBSITE_DEFAULTS, WEBSITE_ICONS, mediaId, type WebsiteContent, type WebsiteIcon } from '@shared/website'
+import { VIDEO_MAX_BYTES, WEBSITE_DEFAULTS, WEBSITE_ICONS, mediaId, type WebsiteContent, type WebsiteIcon } from '@shared/website'
 import { Alert, Button, Card, ErrorState, Field, Modal, PageHeader, Spinner, Switch } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useApi } from '../lib/hooks'
@@ -50,7 +51,7 @@ import { useToast } from '../lib/toast'
 
 export const SITE_URL = 'https://itqaanacademy.com'
 
-/** Where a stored picture reference can be shown from inside the system. */
+/** Where a stored picture or video reference can be shown from inside the system. */
 export function imageUrl(ref: string): string {
   if (!ref) return ''
   const id = mediaId(ref)
@@ -87,7 +88,7 @@ const ICONS: Record<WebsiteIcon, LucideIcon> = {
 type L = [so: string, en: string]
 type FieldDef =
   | { k: string; label: L; type: 'text' | 'textarea'; hint?: L; placeholder?: string }
-  | { k: string; label: L; type: 'image' | 'icon' | 'bool'; hint?: L }
+  | { k: string; label: L; type: 'image' | 'video' | 'icon' | 'bool'; hint?: L }
   | { k: string; label: L; type: 'strings'; hint?: L; addLabel: L }
   | { k: string; label: L; type: 'list'; hint?: L; fields: FieldDef[]; titleKey: string; addLabel: L; newItem: Record<string, unknown> }
 
@@ -104,9 +105,11 @@ interface SectionDef {
   fields: FieldDef[]
 }
 
+const STAR_HINT: L = ['Erayada aad *xiddigo* geliso midab ayaa hoostooda ka muuqanaya.', 'Words you wrap in *stars* get a coloured highlight.']
+
 const head = (root: string): FieldDef[] => [
   { k: `${root}.badge`, label: ['Calaamadda yar (kor)', 'Small label (top)'], type: 'text' },
-  { k: `${root}.title`, label: ['Cinwaanka', 'Heading'], type: 'text' },
+  { k: `${root}.title`, label: ['Cinwaanka', 'Heading'], type: 'text', hint: STAR_HINT },
   { k: `${root}.intro`, label: ['Qoraalka hordhaca', 'Intro text'], type: 'textarea' },
 ]
 
@@ -168,6 +171,15 @@ const SECTIONS: SectionDef[] = [
       },
       { k: 'hero.description', label: ['Qoraalka hoose', 'Description'], type: 'textarea' },
       { k: 'hero.image', label: ['Sawirka weyn', 'Main picture'], type: 'image' },
+      {
+        k: 'hero.video',
+        label: ['Video-ga', 'Video'],
+        type: 'video',
+        hint: [
+          'Video-gu wuxuu ka muuqdaa bogga hore isagoo aamusan; booqduhu codka wuu shidi karaa. Hadii aad ka saarto, meeshiisu way qarsoomaysaa.',
+          'Plays muted at the top of the website; visitors can turn the sound on. Remove it to hide the video.',
+        ],
+      },
       { k: 'hero.imageCaption', label: ['Qoraalka sawirka', 'Picture caption'], type: 'text' },
       { k: 'hero.imageCaptionSub', label: ['Qoraalka sawirka (hoose)', 'Picture caption (small)'], type: 'text' },
       {
@@ -193,7 +205,7 @@ const SECTIONS: SectionDef[] = [
     anchor: 'about',
     fields: [
       { k: 'about.badge', label: ['Calaamadda yar (kor)', 'Small label (top)'], type: 'text' },
-      { k: 'about.title', label: ['Cinwaanka', 'Heading'], type: 'text' },
+      { k: 'about.title', label: ['Cinwaanka', 'Heading'], type: 'text', hint: STAR_HINT },
       { k: 'about.paragraphs', label: ['Faqradaha', 'Paragraphs'], type: 'strings', addLabel: ['Ku dar faqrad', 'Add paragraph'] },
       {
         k: 'about.points',
@@ -592,8 +604,8 @@ export default function WebsitePage() {
         title={lang === 'so' ? 'Website-ka' : 'Website'}
         subtitle={
           lang === 'so'
-            ? 'Ka beddel qoraallada, jadwalka, macallimiinta iyo sawirrada itqaanacademy.com'
-            : 'Edit the text, schedule, teachers and pictures on itqaanacademy.com'
+            ? 'Ka beddel qoraallada, jadwalka, macallimiinta, sawirrada iyo video-ga itqaanacademy.com'
+            : 'Edit the text, schedule, teachers, pictures and video on itqaanacademy.com'
         }
         actions={
           <a href={SITE_URL} target="_blank" rel="noreferrer">
@@ -740,6 +752,12 @@ function FieldEditor({ def, value, onChange, L, error }: { def: FieldDef; value:
           <ImageField value={String(value ?? '')} onChange={onChange} />
         </Field>
       )
+    case 'video':
+      return (
+        <Field label={L(def.label)} hint={hint} error={error}>
+          <VideoField value={String(value ?? '')} onChange={onChange} />
+        </Field>
+      )
     case 'strings':
       return (
         <Field label={L(def.label)} hint={hint} error={error}>
@@ -883,6 +901,7 @@ function IconPicker({ value, onChange }: { value: WebsiteIcon; onChange: (v: Web
 
 interface MediaItem {
   id: number
+  mime: string
   ref: string
   bytes: number
   width: number | null
@@ -951,6 +970,7 @@ function MediaPicker({ open, onClose, onPick }: { open: boolean; onClose: () => 
   const { lang } = useT()
   const toast = useToast()
   const { data, loading, reload } = useApi<MediaItem[]>(open ? '/website/media' : null)
+  const pictures = data?.filter((m) => m.mime.startsWith('image/'))
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -1005,11 +1025,11 @@ function MediaPicker({ open, onClose, onPick }: { open: boolean; onClose: () => 
           <div className="label">{lang === 'so' ? 'Sawirradii hore loo soo geliyay' : 'Pictures already uploaded'}</div>
           {loading && !data ? (
             <Spinner />
-          ) : !data?.length ? (
+          ) : !pictures?.length ? (
             <p className="text-sm text-slate-500">{lang === 'so' ? 'Weli sawir lama soo gelin.' : 'No pictures uploaded yet.'}</p>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {data.map((m) => (
+              {pictures.map((m) => (
                 <div key={m.id} className="group relative overflow-hidden rounded-xl border border-slate-200">
                   <button type="button" onClick={() => onPick(m.ref)} className="block w-full">
                     <img src={imageUrl(m.ref)} alt={m.name} className="h-28 w-full object-cover transition group-hover:scale-105" loading="lazy" />
@@ -1053,5 +1073,168 @@ function SiteImages({ onPick }: { onPick: (ref: string) => void }): ReactNode {
         ))}
       </div>
     </div>
+  )
+}
+
+// ───────────── Video ─────────────
+
+/** Reads the size of a video, which also proves the browser can play it (iPhone HEVC files often cannot be). */
+async function readVideoSize(file: File): Promise<{ width: number; height: number }> {
+  const url = URL.createObjectURL(file)
+  try {
+    return await new Promise((resolve, reject) => {
+      const v = document.createElement('video')
+      v.preload = 'metadata'
+      v.muted = true
+      v.onloadeddata = () => (v.videoWidth ? resolve({ width: v.videoWidth, height: v.videoHeight }) : reject(new Error('no picture')))
+      v.onerror = () => reject(new Error('cannot play'))
+      v.src = url
+      v.load()
+    })
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** Sends the file itself with progress, which fetch() cannot report. Same headers as lib/api. */
+function uploadVideo(file: File, size: { width: number; height: number }, onProgress: (pct: number) => void): Promise<{ ref: string }> {
+  return new Promise((resolve, reject) => {
+    const qs = new URLSearchParams({ name: file.name.slice(0, 200), width: String(size.width), height: String(size.height) })
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/website/media/video?${qs}`)
+    xhr.setRequestHeader('Content-Type', file.type)
+    xhr.setRequestHeader('X-Requested-With', 'itqaan')
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100))
+    xhr.onload = () => {
+      if (xhr.status === 201) return resolve(xhr.response as { ref: string })
+      const e = (xhr.response as { error?: { code?: string; message?: string } } | null)?.error
+      reject(new ApiError(xhr.status, e?.code ?? 'error', e?.message ?? `Request failed (${xhr.status})`))
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'network', 'Network error'))
+    xhr.send(file)
+  })
+}
+
+const VIDEO_MAX_MB = VIDEO_MAX_BYTES / 1024 / 1024
+
+function VideoField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { lang } = useT()
+  const [picking, setPicking] = useState(false)
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="flex h-40 w-36 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+        {value ? <video key={value} src={imageUrl(value)} controls muted playsInline preload="metadata" className="h-full w-full object-cover" /> : <Video className="h-7 w-7 text-slate-300" />}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Button size="sm" variant="secondary" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => setPicking(true)}>
+          {value ? (lang === 'so' ? 'Beddel video-ga' : 'Change video') : lang === 'so' ? 'Dooro video' : 'Choose video'}
+        </Button>
+        {value && (
+          <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => onChange('')}>
+            {lang === 'so' ? 'Ka saar video-ga' : 'Remove video'}
+          </Button>
+        )}
+      </div>
+      <VideoPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onPick={(ref) => {
+          onChange(ref)
+          setPicking(false)
+        }}
+      />
+    </div>
+  )
+}
+
+function VideoPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (ref: string) => void }) {
+  const { lang } = useT()
+  const toast = useToast()
+  const { data, loading, reload } = useApi<MediaItem[]>(open ? '/website/media' : null)
+  const [progress, setProgress] = useState<number | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const uploaded = data?.filter((m) => m.mime.startsWith('video/')) ?? []
+
+  const upload = async (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file) return
+    const fail = (so: string, en: string) => toast(lang === 'so' ? so : en, 'error')
+    try {
+      if (!['video/mp4', 'video/webm'].includes(file.type)) return fail('Fadlan dooro video MP4 ama WebM ah.', 'Please choose an MP4 or WebM video.')
+      if (file.size > VIDEO_MAX_BYTES) return fail(`Video-gu waa inuu ka yaraado ${VIDEO_MAX_MB} MB.`, `The video must be smaller than ${VIDEO_MAX_MB} MB.`)
+      setProgress(0)
+      const size = await readVideoSize(file).catch(() => null)
+      if (!size) return fail('Video-gan browser-ku ma furi karo. Isticmaal MP4 (H.264).', 'The browser cannot play this video. Use MP4 (H.264).')
+      const r = await uploadVideo(file, size, setProgress)
+      onPick(r.ref)
+    } catch (e) {
+      toast(e instanceof ApiError && e.status ? e.message : lang === 'so' ? 'Video-ga lama soo gelin. Hubi internet-ka.' : 'The video was not uploaded. Check your connection.', 'error')
+    } finally {
+      setProgress(null)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const remove = async (m: MediaItem) => {
+    if (!window.confirm(lang === 'so' ? 'Video-gan si joogto ah u tirtir?' : 'Delete this video for good?')) return
+    try {
+      await api.del(`/website/media/${m.id}`)
+      reload()
+    } catch (e) {
+      toast((e as ApiError).message, 'error')
+    }
+  }
+
+  const choices = [
+    ...uploaded.map((m) => ({ ref: m.ref, name: m.name || `#${m.id}`, item: m as MediaItem | null })),
+    { ref: WEBSITE_DEFAULTS.hero.video, name: lang === 'so' ? 'Video-ga asalka ah' : 'Original video', item: null },
+  ]
+
+  return (
+    <Modal open={open} onClose={onClose} size="xl" title={lang === 'so' ? 'Dooro video' : 'Choose a video'}>
+      <div className="space-y-4">
+        <input ref={fileRef} type="file" accept="video/mp4,video/webm" className="hidden" onChange={(e) => upload(e.target.files)} />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={progress !== null}
+          className="flex w-full flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed border-burgundy-200 bg-cream-50/60 px-4 py-6 text-burgundy-900 transition hover:border-burgundy-400 disabled:opacity-60"
+        >
+          {progress !== null ? <Spinner /> : <Upload className="h-6 w-6" />}
+          <span className="text-sm font-semibold">
+            {progress !== null ? `${lang === 'so' ? 'Waa la soo gelinayaa' : 'Uploading'}… ${progress}%` : lang === 'so' ? 'Soo geli video cusub' : 'Upload a new video'}
+          </span>
+          <span className="text-xs text-slate-500">
+            {lang === 'so' ? `MP4 ama WebM · ugu badnaan ${VIDEO_MAX_MB} MB · video gaaban ayaa si dhakhso ah u furmaya` : `MP4 or WebM · up to ${VIDEO_MAX_MB} MB · short videos open faster`}
+          </span>
+        </button>
+
+        <div>
+          <div className="label">{lang === 'so' ? 'Video-yada la heli karo' : 'Available videos'}</div>
+          {loading && !data ? (
+            <Spinner />
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {choices.map((v) => (
+                <div key={v.ref} className="overflow-hidden rounded-xl border border-slate-200">
+                  <button type="button" onClick={() => onPick(v.ref)} className="block w-full" aria-label={v.name}>
+                    <video src={imageUrl(v.ref)} muted playsInline preload="metadata" className="h-40 w-full bg-slate-100 object-cover" />
+                  </button>
+                  <div className="flex items-center justify-between gap-1 px-2 py-1 text-[11px] text-slate-500">
+                    <span className="truncate">{v.name}</span>
+                    {v.item && (
+                      <button type="button" onClick={() => remove(v.item!)} className="rounded p-1 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
   )
 }

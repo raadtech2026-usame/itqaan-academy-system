@@ -5,7 +5,7 @@ import { WEBSITE_ICONS, mediaId } from '../../../../shared/website.js'
 
 const s = (max = 300) => z.string().trim().max(max)
 const long = s(3000)
-/** A website path ("/images/x.jpg"), an uploaded picture ("media:12"), an https URL or nothing. */
+/** Picture or video: a website path ("/images/x.jpg"), an uploaded file ("media:12"), an https URL or nothing. */
 const image = z
   .string()
   .trim()
@@ -39,6 +39,7 @@ export const websiteSchema = z.object({
     image,
     imageCaption: s(),
     imageCaptionSub: s(),
+    video: image,
     stats: list(z.object({ value: s(40), label: s(80) }), 6),
   }),
   about: z.object({

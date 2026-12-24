@@ -7,8 +7,14 @@
  * with `npm run website:defaults`.
  *
  * Images are either a path on the website itself ("/images/hero.jpg") or "media:<id>", an image
- * uploaded through the system and served from GET /api/public/media/<id>.
+ * uploaded through the system and served from GET /api/public/media/<id>. Videos (hero.video) use the
+ * same two forms; an empty hero.video hides the video on the website.
+ *
+ * Every section title may mark words with *stars*; the website draws a coloured highlight under them.
  */
+
+/** Largest video that can be uploaded (also enforced by the website_media table). */
+export const VIDEO_MAX_BYTES = 30 * 1024 * 1024
 
 export const WEBSITE_ICONS = [
   'book', 'heart', 'graduation', 'sparkles', 'volume', 'eye', 'gamepad', 'sunrise', 'coffee', 'bed',
@@ -40,6 +46,7 @@ export interface WebsiteContent {
     image: string
     imageCaption: string
     imageCaptionSub: string
+    video: string
     stats: { value: string; label: string }[]
   }
   about: {
@@ -168,6 +175,7 @@ export const WEBSITE_DEFAULTS: WebsiteContent = {
     image: '/images/hero-islamic-learning.jpg',
     imageCaption: 'Deegaan Aamin & Islaami ah',
     imageCaptionSub: 'Qur’aan, Tajwiid, Salaad & Daryeel Joogto ah',
+    video: '/videos/hero.mp4',
     stats: [
       { value: '3 – 10', label: 'Sano (Da’da Ardayda)' },
       { value: '7am – 4pm', label: 'Jadwal Daryeel Buuxa' },
