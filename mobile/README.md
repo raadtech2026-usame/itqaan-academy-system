@@ -8,3 +8,11 @@ The web pages (`web/`) packed with Capacitor. App ID `com.itqaanacademy.app` can
 4. In `android/`: `./gradlew assembleRelease` (Java 21) → `app/build/outputs/apk/release/app-release.apk`.
 
 Every update must be signed with the same key, or phones refuse it.
+
+## Built by GitHub
+
+`.github/workflows/android-app.yml` builds and signs the app after every change to its pages on `main` and
+replaces the file behind one fixed link:
+<https://github.com/raadtech2026-usame/itqaan-academy-system/releases/download/app/ITQAAN.apk>
+
+It needs two repository secrets: `APP_KEYSTORE_BASE64` and `APP_KEYSTORE_PASSWORD`.

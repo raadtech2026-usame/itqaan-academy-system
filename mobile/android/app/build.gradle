@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "com.itqaanacademy.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // GitHub counts these up by itself; a phone only installs over the old app when the number is higher.
+        versionCode ((project.findProperty("appVersionCode") ?: "1") as int)
+        versionName "1.0.${project.findProperty("appVersionCode") ?: "0"}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

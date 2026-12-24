@@ -1,0 +1,63 @@
+# Builds the ITQAAN Android app and puts it behind one link that never changes:
+# https://github.com/raadtech2026-usame/itqaan-academy-system/releases/download/app/ITQAAN.apk
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'shared/**', 'mobile/**', 'package-lock.json', '.github/workflows/android-app.yml']
+  workflow_dispatch:
+
+# Only the newest change matters.
+concurrency:
+  group: android-app
+  cancel-in-progress: true
+
+permissions:
+  contents: write # to replace the file in the release
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the signing key is there
+        env:
+          KEY: ${{ secrets.APP_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PASS" ]; then
+            echo "::error::Add the secrets APP_KEYSTORE_BASE64 and APP_KEYSTORE_PASSWORD (see mobile/README.md)"; exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Pages for the app
+        run: |
+          npm ci --no-audit --no-fund
+          cd web && VITE_APP=1 npx vite build --outDir ../mobile/www --emptyOutDir
+      - name: Copy them into the Android project
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund && npx cap sync android
+      - name: Build and sign
+        working-directory: mobile/android
+        env:
+          KEY: ${{ secrets.APP_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/app.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=itqaan\nkeyPassword=%s\n' "$RUNNER_TEMP/app.jks" "$PASS" "$PASS" > keystore.properties
+          bash ./gradlew assembleRelease --console=plain -PappVersionCode=$((100 + GITHUB_RUN_NUMBER))
+          rm -f keystore.properties "$RUNNER_TEMP/app.jks"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/ITQAAN.apk"
+      - name: Put it behind the link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTE="Nooca 1.0.$((100 + GITHUB_RUN_NUMBER)) · $(TZ=Africa/Mogadishu date '+%d/%m/%Y %H:%M')"
+          gh release view app >/dev/null 2>&1 || gh release create app --title "ITQAAN Android" --notes "$NOTE"
+          gh release upload app ITQAAN.apk --clobber
+          gh release edit app --notes "$NOTE"
