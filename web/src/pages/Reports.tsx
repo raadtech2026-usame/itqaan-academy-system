@@ -136,7 +136,7 @@ export default function Reports() {
   // Each report shows only to those who may open it (the server checks the same).
   const money = can('reports.read') && can('fees.read')
   const tabs: { key: Tab; label: TKey; show: boolean }[] = [
-    { key: 'overview', label: 'reports.overview', show: money },
+    { key: 'overview', label: 'reports.overview', show: money && can('expenses.read') && can('students.read') && can('attendance.read') },
     { key: 'attendance', label: 'reports.attendance', show: can('attendance.read') },
     { key: 'education', label: 'reports.education', show: can('hifdh.read') },
     { key: 'payments', label: 'reports.payments', show: money },
@@ -146,7 +146,9 @@ export default function Reports() {
     { key: 'profit', label: 'reports.profit', show: can('reports.read') && can('expenses.read') },
   ]
   const visible = tabs.filter((x) => x.show)
-  const [tab, setTab] = useState<Tab | null>(visible[0]?.key ?? null)
+  const [picked, setTab] = useState<Tab | null>(null)
+  // Falls back to the first open report when the picked one is closed meanwhile.
+  const tab = visible.some((x) => x.key === picked) ? picked : (visible[0]?.key ?? null)
   const today = todayISO()
   const [f, setF] = useState<Filters>({ from: `${today.slice(0, 7)}-01`, to: today, classId: '' })
   const classes = useApi<{ id: number; name: string }[]>('/classes')
@@ -466,7 +468,7 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
             </div>
           </Card>
 
-          <Card title={t('reports.sec.staff')} padded={false}>
+          {o.staff.length > 0 && <Card title={t('reports.sec.staff')} padded={false}>
             <TableWrap>
               <table className="min-w-full divide-y divide-slate-100 text-sm">
                 <thead className="bg-slate-50/70"><tr>
@@ -485,7 +487,7 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
                 </tbody>
               </table>
             </TableWrap>
-          </Card>
+          </Card>}
           <p className="text-xs text-slate-400">{t('reports.generated')}: {date(todayISO(), lang)}</p>
         </div>
       ) : null}

@@ -83,14 +83,19 @@ an English toggle).
   edit any past date. Nobody can record attendance for a future date.
 
 ### Roles and permissions
-- Three roles: **Administrator** (everything), **Manager** (every class, but only the sections
-  ticked for them) and **Teacher** (own classes; the default teacher sections unless more are ticked).
-- On the Staff page each section (dashboard, students & enrollment, attendance, hifdh, timetable,
-  classes, fees, expenses & payroll, financial reports, staff, settings) has a *View* and, where it
-  applies, an *Edit* tick. Managers can start from the Operations, Finance or Registration preset.
+- Three roles: **Administrator** (everything), **Manager** (every class, but only the areas
+  opened for them) and **Teacher** (own classes; the default teacher sections unless changed).
+- On the Staff page each **area** has one level: *Closed*, *View* or *Manage* (`ACCESS_AREAS` in
+  `shared/constants.ts`). All money (invoices, payments, expenses, payroll, profit, financial reports)
+  is one area, with an extra *Cashier* level that only takes payments. Managers can start from the
+  Operations, Finance, Cashier or Registration preset, and the form previews the resulting menu.
+- An area brings its own reports and home-page cards. The server does not send data from a closed area.
+  The whole-school overview report needs students, attendance and full finance viewing together.
+- A stored list that does not add up to a level is dropped, never rounded up.
 - Someone who manages staff without being an administrator can only hand out sections they have
   themselves, and can never create or change an administrator login. Nobody changes their own role
-  or permissions. Changes apply on the next request; no new sign-in is needed.
+  or permissions. Changes apply on the next request, and an open browser updates its
+  menu within a minute (or on the next page change); no new sign-in is needed.
 
 ### Security
 - Passwords are hashed with bcrypt. Login is rate-limited and protected against timing attacks.
@@ -215,7 +220,7 @@ All endpoints are under `/api`. Every request except `GET` needs the header
 | students | `GET /students` · `GET/PUT /students/:id` · `PATCH /students/:id/status` · `POST /students/enroll` |
 | fees | `POST /fees/quote` · `GET/PUT /fees/plans/:studentId` · `GET/POST /fees/invoices` · `GET /fees/invoices/:id` · `POST /fees/invoices/generate` · `POST /fees/invoices/:id/void` · `GET/POST /fees/payments` · `GET /fees/summary` |
 | attendance | `GET/PUT /attendance/sheet` · `GET /attendance/overview` · `GET /attendance/student/:id` |
-| dashboard | `GET /dashboard/summary` (admin) · `GET /dashboard/teacher` |
+| dashboard | `GET /dashboard/summary` (admin, manager; open areas only) · `GET /dashboard/teacher` |
 | staff | `GET/POST /staff` · `PUT /staff/:id` |
 | guardians | `GET /guardians` · `GET /guardians/lookup?phone=` · `GET/PUT /guardians/:id` |
 | expenses | `GET/POST /expenses` · `PUT /expenses/:id` · `POST /expenses/:id/void` · `GET/POST /expenses/payroll` · `GET /expenses/summary` |

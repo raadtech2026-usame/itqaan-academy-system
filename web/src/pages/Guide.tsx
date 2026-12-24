@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Button, Card, PageHeader, Segmented } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useT } from '../lib/i18n'
+import { NAV } from '../lib/nav'
 
 type L = readonly [string, string]
 interface Section {
@@ -200,8 +201,8 @@ const SECTIONS: Section[] = [
     steps: [
       ['Shaqaalaha → "Ku dar" oo buuxi xogta.', 'Staff → "Add" and fill in the details.'],
       ['Macallinka u sii magaca isticmaalaha iyo furaha ku meel gaarka ah; waxaa lagu qasbayaa inuu beddelo marka uu galo.', 'Give the teacher a username and temporary password; they must change it at first sign-in.'],
-      ['Doorka: "Macallin" (fasalladiisa oo keliya), "Maamule qaybeed" (fasallada oo dhan, laakiin qaybaha aad tick-garayso oo keliya) ama "Maamulaha guud" (wax walba).', 'Role: "Teacher" (own classes only), "Manager" (every class, but only the sections you tick) or "Administrator" (everything).'],
-      ['Ogolaanshaha: qayb kasta (Ardayda, Lacagaha, Qarashaadka, Warbixinnada…) tick-garee "Arag" ama "Wax ka beddel". Maamule qaybeed waxaad ku bilaabi kartaa "Hawlgalka", "Maaliyadda" ama "Diiwaangelinta", kadibna tick ku dar ama ka saar.', 'Permissions: for each section (Students, Fees, Expenses, Reports…) tick "View" or "Edit". For a manager you can start from "Operations", "Finance" or "Registration", then tick or untick.'],
+      ['Doorka: "Macallin" (fasalladiisa oo keliya), "Maamule qaybeed" (fasallada oo dhan, laakiin qaybaha aad furto oo keliya) ama "Maamulaha guud" (wax walba).', 'Role: "Teacher" (own classes only), "Manager" (every class, but only the areas you open) or "Administrator" (everything).'],
+      ['Awoodda qofka: qayb kasta dooro "Xiran", "Arag" ama "Maamul". "Lacagta oo dhan" waa hal qayb: "Qasnaji" lacag ayuu qabtaa oo keliya, "Arag" wax walba wuu eegaa, "Maamul" wax walba wuu qabtaa. Hoosta ka eeg menu-ga uu qofku arki doono.', 'What a person can do: set each area to "Closed", "View" or "Manage". "All money" is one area: "Cashier" only takes payments, "View" sees everything, "Manage" does everything. The menu they will get is shown underneath.'],
     ],
   },
   {
@@ -268,7 +269,7 @@ const SECTIONS: Section[] = [
       ['Bidixda ka dooro qaybta (tusaale "Jadwalka maalinta"), kadibna wax ka beddel. Liisaska: "Ku dar", fallaarta kor/hoos si loo kala horreysiiyo, qashinka si loo tirtiro.', 'Pick a section on the left (e.g. "Daily schedule") and edit it. Lists: "Add", the up/down arrows to reorder, the bin to remove.'],
       ['Sawir: "Beddel sawirka" → soo geli mid cusub (telefoonka ama kombiyuutarka) ama dooro mid hore. Sawirka si toos ah ayaa loo yareynayaa.', 'Pictures: "Change picture" → upload a new one (phone or computer) or pick an earlier one. It is resized automatically.'],
       ['Qayb kasta waad qarin kartaa ("Qaybtan ka muuji website-ka"). "Nidaamka & xeerarka" iyo "Sawirrada" way qarsoon yihiin ilaa aad shiddo.', 'Any section can be hidden ("Show this section on the website"). "Rules" and "Gallery" stay hidden until you switch them on.'],
-      ['Taabo "Kaydi". Website-ku wuxuu muujinayaa isbeddelka hal daqiiqo gudaheed. Qof kale waxaad siin kartaa ogolaanshaha "Website-ka" bogga Shaqaalaha.', 'Press "Save". The website shows the change within a minute. Give someone else the "Website" permission on the Staff page.'],
+      ['Taabo "Kaydi". Website-ku wuxuu muujinayaa isbeddelka hal daqiiqo gudaheed. Qof kale waxaad siin kartaa qaybta "Website-ka" bogga Shaqaalaha.', 'Press "Save". The website shows the change within a minute. Open the "Website" area for someone else on the Staff page.'],
     ],
   },
 ]
@@ -283,11 +284,16 @@ const GLOSSARY: { term: L; meaning: L }[] = [
 
 export default function Guide() {
   const { t, lang } = useT()
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const isAdmin = user?.role === 'admin' || user?.role === 'manager'
   const [role, setRole] = useState<'teacher' | 'admin'>('teacher')
   const i = lang === 'so' ? 0 : 1
-  const list = SECTIONS.filter((s) => s.role === role)
+  // Only explain pages this person can open.
+  const open = (to?: string) => {
+    const item = to && NAV.flatMap((n) => n.items).find((n) => n.to === to.split('?')[0])
+    return !item || can(item.permission)
+  }
+  const list = SECTIONS.filter((s) => s.role === role && open(s.to))
 
   return (
     <div className="mx-auto max-w-4xl">

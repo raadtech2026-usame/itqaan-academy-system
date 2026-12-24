@@ -16,6 +16,11 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn
 }
 
+let onForbidden: (() => void) | null = null
+export const setForbiddenHandler = (fn: (() => void) | null) => {
+  onForbidden = fn
+}
+
 async function request<T>(method: Method, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
@@ -33,6 +38,7 @@ async function request<T>(method: Method, url: string, body?: unknown): Promise<
   if (!res.ok) {
     const e = data?.error ?? {}
     if (res.status === 401 && !url.startsWith('/auth/login')) onUnauthorized?.()
+    if (res.status === 403) onForbidden?.()
     throw new ApiError(res.status, e.code ?? 'error', e.message ?? `Request failed (${res.status})`, e.fields ?? e.details?.fields ?? {})
   }
   return data as T

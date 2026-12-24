@@ -220,9 +220,11 @@ const listSchema = pagination.extend({
 
 async function teacherVisibility(user: SessionUser) {
   const financial = can(user, 'fees.read')
-  if (seesAllClasses(user)) return { contact: true, medical: true, financial }
+  const attendance = can(user, 'attendance.read')
+  // Whoever edits a student must see every field of the form: a hidden field would be saved back empty.
+  if (seesAllClasses(user) || can(user, 'students.write')) return { contact: true, medical: true, record: true, financial, attendance }
   const p = await getSetting('permissions')
-  return { contact: p.teacherCanViewGuardianContact, medical: p.teacherCanViewMedicalNotes, financial }
+  return { contact: p.teacherCanViewGuardianContact, medical: p.teacherCanViewMedicalNotes, record: false, financial, attendance }
 }
 
 studentsRouter.get('/', async (req, res) => {
@@ -248,14 +250,14 @@ studentsRouter.get('/', async (req, res) => {
                      WHERE i.student_id = s.id AND i.status IN ('unpaid','partial')) AS balance,`
                 : ''
             }
-            (SELECT a.status FROM attendance_records a WHERE a.student_id = s.id AND a.attendance_date = $6) AS today_status
+            CASE WHEN $7::boolean THEN (SELECT a.status FROM attendance_records a WHERE a.student_id = s.id AND a.attendance_date = $6) END AS today_status
        FROM students s
        LEFT JOIN classes c ON c.id = s.class_id
        LEFT JOIN student_fee_plans p ON p.student_id = s.id
        ${where}
       ORDER BY c.sort_order NULLS LAST, s.full_name
       LIMIT ${f.pageSize} OFFSET ${(f.page - 1) * f.pageSize}`,
-    [...params, todayISO()],
+    [...params, todayISO(), vis.attendance],
   )
   res.json({ rows, total: count?.n ?? 0, page: f.page, pageSize: f.pageSize })
 })
@@ -338,8 +340,12 @@ studentsRouter.get('/:id', async (req, res) => {
         ORDER BY s2.date_of_birth NULLS LAST, s2.full_name`,
       [s.guardian_id, s.id, scope],
     ),
-    attendance,
-    recentAttendance,
+    // Closed area = not sent at all, not just hidden in the browser.
+    attendance: vis.attendance ? attendance : null,
+    recentAttendance: vis.attendance ? recentAttendance : [],
+    ...(vis.record
+      ? { address: s.address, notes: s.notes, custom_fields: s.custom_fields, created_by_name: s.created_by_name, created_at: s.created_at }
+      : {}),
   }
   if (!vis.financial) {
     res.json(base)
@@ -355,11 +361,6 @@ studentsRouter.get('/:id', async (req, res) => {
   ])
   res.json({
     ...base,
-    address: s.address,
-    notes: s.notes,
-    custom_fields: s.custom_fields,
-    created_by_name: s.created_by_name,
-    created_at: s.created_at,
     feePlan,
     invoices,
   })

@@ -44,6 +44,7 @@ export default function Students() {
   const { can, app } = useAuth()
   const navigate = useNavigate()
   const financial = can('fees.read')
+  const attendance = can('attendance.read')
   const [q, setQ] = useState('')
   const [searchParams] = useSearchParams()
   const [classId, setClassId] = useState(searchParams.get('classId') ?? '')
@@ -137,7 +138,7 @@ export default function Students() {
                   {financial && <th className={th}>{t('students.services')}</th>}
                   {financial && <th className={`${th} text-right`}>{t('students.monthlyFee')}</th>}
                   {financial && <th className={`${th} text-right`}>{t('students.balance')}</th>}
-                  <th className={th}>{t('students.today')}</th>
+                  {attendance && <th className={th}>{t('students.today')}</th>}
                 </tr>
               </thead>
               <tbody className={`divide-y divide-slate-100 ${loading ? 'opacity-60' : ''}`}>
@@ -183,7 +184,7 @@ export default function Students() {
                           {money(s.balance ?? 0, cur)}
                         </td>
                       )}
-                      <td className={td}><TodayStatus status={s.today_status} /></td>
+                      {attendance && <td className={td}><TodayStatus status={s.today_status} /></td>}
                     </tr>
                   )
                 })}

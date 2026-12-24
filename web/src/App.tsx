@@ -62,7 +62,7 @@ export default function App() {
           <Route path="students" element={<Guard permission="students.read"><Students /></Guard>} />
           <Route path="students/:id" element={<Guard permission="students.read"><StudentDetail /></Guard>} />
           <Route path="enroll" element={<Guard permission="students.write"><Enroll /></Guard>} />
-          <Route path="attendance" element={<Guard permission="attendance.write"><Attendance /></Guard>} />
+          <Route path="attendance" element={<Guard permission="attendance.read"><Attendance /></Guard>} />
           <Route path="guide" element={<Guide />} />
           <Route path="schedule" element={<Guard permission="schedule.read"><Schedule /></Guard>} />
           <Route path="hifdh" element={<Guard permission="hifdh.read"><Hifdh /></Guard>} />

@@ -1,84 +1,13 @@
-import {
-  BarChart3,
-  BookOpen,
-  BookOpenCheck,
-  CalendarClock,
-  ClipboardCheck,
-  Contact,
-  Globe,
-  HelpCircle,
-  KeyRound,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Settings,
-  UserPlus,
-  Users,
-  UsersRound,
-  Wallet,
-  X,
-  type LucideIcon,
-} from 'lucide-react'
+import { KeyRound, LogOut, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { date } from '../lib/format'
-import { useT, type TKey } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { todayISO } from '../lib/format'
 import { Avatar } from './ui'
 import { ChangePasswordModal } from './ChangePassword'
-import { REPORT_PERMISSIONS } from '../lib/permissions'
-
-interface NavItem {
-  to: string
-  label: TKey
-  icon: LucideIcon
-  /** A list means "any of these". */
-  permission: string | readonly string[]
-}
-interface NavSection {
-  label: TKey
-  items: NavItem[]
-}
-
-/** Navigation registry — new modules add an entry here (gated by permission). */
-const NAV: NavSection[] = [
-  {
-    label: 'nav.section.main',
-    items: [{ to: '/', label: 'nav.dashboard', icon: LayoutDashboard, permission: 'dashboard.teacher' }],
-  },
-  {
-    label: 'nav.section.academics',
-    items: [
-      { to: '/students', label: 'nav.students', icon: Users, permission: 'students.read' },
-      { to: '/enroll', label: 'nav.enroll', icon: UserPlus, permission: 'students.write' },
-      { to: '/families', label: 'nav.families', icon: Contact, permission: 'students.write' },
-      { to: '/attendance', label: 'nav.attendance', icon: ClipboardCheck, permission: 'attendance.write' },
-      { to: '/hifdh', label: 'nav.hifdh', icon: BookOpenCheck, permission: 'hifdh.read' },
-      { to: '/schedule', label: 'nav.schedule', icon: CalendarClock, permission: 'schedule.read' },
-      { to: '/classes', label: 'nav.classes', icon: BookOpen, permission: 'classes.write' },
-    ],
-  },
-  {
-    label: 'nav.section.finance',
-    items: [
-      { to: '/fees', label: 'nav.fees', icon: Wallet, permission: 'fees.read' },
-      { to: '/reports', label: 'nav.reports', icon: BarChart3, permission: REPORT_PERMISSIONS },
-    ],
-  },
-  {
-    label: 'nav.section.help',
-    items: [{ to: '/guide', label: 'nav.guide', icon: HelpCircle, permission: 'dashboard.teacher' }],
-  },
-  {
-    label: 'nav.section.admin',
-    items: [
-      { to: '/staff', label: 'nav.teachers', icon: UsersRound, permission: 'staff.manage' },
-      { to: '/website', label: 'nav.website', icon: Globe, permission: 'website.manage' },
-      { to: '/settings', label: 'nav.settings', icon: Settings, permission: 'settings.manage' },
-    ],
-  },
-]
+import { NAV } from '../lib/nav'
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useT()
@@ -139,7 +68,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
 export default function Layout() {
   const { t, lang, setLang } = useT()
-  const { user, logout } = useAuth()
+  const { user, logout, refreshUser } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [pwOpen, setPwOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -149,6 +78,8 @@ export default function Layout() {
     setMobileOpen(false)
     setMenuOpen(false)
   }, [location.pathname])
+  // Moving to another page picks up a role or permission change made meanwhile.
+  useEffect(() => refreshUser(), [location.pathname, refreshUser])
 
   return (
     <div className="min-h-screen lg:pl-64">

@@ -39,9 +39,10 @@ Add the new permission strings to `shared/constants.ts`:
 'hifdh.write',
 ```
 
-Admins already have `*`. To let the admin tick the new section for teachers and managers on the
-Staff page, add it to `PERMISSION_GROUPS` (and the `perm.g.*`, `perm.d.*`, `perm.short.*` labels in
-`web/src/lib/i18n.tsx`). If teachers should have it by default, add it to
+Admins already have `*`. To let the admin open the new area for teachers and managers on the
+Staff page, add an area with its levels to `ACCESS_AREAS` in
+`shared/constants.ts` (and the `perm.a.<key>` and `perm.a.<key>.<level>` labels in `web/src/lib/i18n.tsx`).
+Every level must open something visible, and a permission belongs to one area only. If teachers should have it by default, add it to
 `TEACHER_DEFAULT_PERMISSIONS`:
 
 ```ts
