@@ -1,3 +1,4 @@
+import { brand, logoUrl } from '../lib/brand'
 import { ArrowLeft, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, ErrorState, Spinner } from '../components/ui'
@@ -80,9 +81,9 @@ export default function HifdhWeek() {
 
       <div className="print-area card space-y-4 p-5">
         <div className="flex items-center gap-3 border-b-4 border-burgundy-800 pb-3">
-          <img src="/logo.jpg" alt="" className="h-14 w-14 rounded-full object-cover" />
+          <img src={logoUrl()} alt="" className="h-14 w-14 rounded-full object-cover" />
           <div>
-            <div className="font-heading text-lg font-bold">ITQAAN ACADEMY · أكاديمية إتقان</div>
+            <div className="font-heading text-lg font-bold">{[brand.name.toUpperCase(), brand.nameAr].filter(Boolean).join(' · ')}</div>
             <div className="text-sm text-slate-600">{t('wk.card')}</div>
           </div>
         </div>

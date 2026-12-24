@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { config } from '../../config.js'
-import { pool } from '../../db.js'
+import { defaultSchool } from '../../schools/registry.js'
 
 export const healthRouter = Router()
 
@@ -8,7 +8,7 @@ export const healthRouter = Router()
 healthRouter.get('/', async (_req, res) => {
   const started = Date.now()
   try {
-    await pool.query('SELECT 1')
+    await defaultSchool.pool.query('SELECT 1')
     res.json({
       status: 'ok',
       db: 'up',

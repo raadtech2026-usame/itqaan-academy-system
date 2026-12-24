@@ -18,11 +18,12 @@ type Tab = 'school' | 'fees' | 'permissions' | 'fields'
 
 export default function Settings() {
   const { t } = useT()
+  const { app } = useAuth()
   const [tab, setTab] = useState<Tab>('school')
   const { data, reload } = useApi<AllSettings>('/settings')
   const tabs: { key: Tab; label: string; icon: ReactNode }[] = [
     { key: 'school', label: t('settings.school'), icon: <Building2 className="h-4 w-4" /> },
-    { key: 'fees', label: t('settings.fees'), icon: <Wallet className="h-4 w-4" /> },
+    ...(app?.modules.includes('finance') === false ? [] : [{ key: 'fees' as const, label: t('settings.fees'), icon: <Wallet className="h-4 w-4" /> }]),
     { key: 'permissions', label: t('settings.permissions'), icon: <ShieldCheck className="h-4 w-4" /> },
     { key: 'fields', label: t('settings.fields'), icon: <FormInput className="h-4 w-4" /> },
   ]

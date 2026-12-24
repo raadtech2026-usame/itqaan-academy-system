@@ -2,6 +2,8 @@ import { KeyRound, LogOut, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
+import { logoUrl } from '../lib/brand'
+import { SchoolName } from './SchoolName'
 import { date } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { todayISO } from '../lib/format'
@@ -15,10 +17,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col bg-burgundy-950 text-cream-100">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
-        <img src="/logo.jpg" alt="" className="h-11 w-11 rounded-full border-2 border-amberGold-400/70 bg-white object-cover" />
+        <img src={logoUrl()} alt="" className="h-11 w-11 rounded-full border-2 border-amberGold-400/70 bg-white object-cover" />
         <div className="min-w-0">
           <div className="truncate font-heading text-[15px] font-bold tracking-tight text-white">
-            ITQAAN <span className="font-medium text-amberGold-400">ACADEMY</span>
+            <SchoolName />
           </div>
           <div className="truncate text-[11px] text-cream-300/70">{app?.school.nameAr || t('app.system')}</div>
         </div>

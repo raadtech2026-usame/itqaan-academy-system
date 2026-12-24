@@ -3,6 +3,28 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --primary-50: 252 246 247;
+    --primary-100: 248 236 240;
+    --primary-200: 241 219 226;
+    --primary-300: 228 188 201;
+    --primary-400: 207 146 166;
+    --primary-500: 180 101 127;
+    --primary-600: 148 68 94;
+    --primary-700: 125 51 75;
+    --primary-800: 105 45 64;
+    --primary-900: 88 40 56;
+    --primary-950: 52 18 29;
+    --accent-50: 254 252 246;
+    --accent-100: 254 247 232;
+    --accent-200: 253 234 197;
+    --accent-300: 252 216 150;
+    --accent-400: 249 190 88;
+    --accent-500: 245 158 11;
+    --accent-600: 217 119 6;
+    --accent-700: 180 83 9;
+    --accent-800: 146 64 14;
+  }
   html {
     @apply bg-cream-50 text-charcoal-800 antialiased;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;

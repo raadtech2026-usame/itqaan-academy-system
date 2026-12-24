@@ -1,13 +1,14 @@
 import { createApp } from './app.js'
 import { config } from './config.js'
-import { pool } from './db.js'
 import { migrate } from './migrate.js'
+import { inSchool } from './schools/context.js'
+import { closeAll, defaultSchool, startPlatform } from './schools/registry.js'
 import { ensureBaseData } from './seed.js'
 
 async function waitForDb(attempts = 30) {
   for (let i = 1; i <= attempts; i++) {
     try {
-      await pool.query('SELECT 1')
+      await defaultSchool.pool.query('SELECT 1')
       return
     } catch (e) {
       if (i === attempts) throw e
@@ -19,18 +20,23 @@ async function waitForDb(attempts = 30) {
 
 async function main() {
   await waitForDb()
-  await migrate()
-  await ensureBaseData()
+  await migrate(defaultSchool.pool)
+  await inSchool(defaultSchool, ensureBaseData)
 
   const app = createApp()
   const server = app.listen(config.port, () => {
     console.log(`[itqaan] listening on :${config.port} (${config.isProd ? 'production' : 'development'})`)
   })
+  // The other schools come up after the first one is already serving, and cannot take it down.
+  startPlatform().then(
+    () => console.log('[platform] ready'),
+    (e) => console.error('[platform] not available:', (e as Error).message),
+  )
 
   const shutdown = (signal: string) => {
     console.log(`[itqaan] ${signal} received, shutting down…`)
     server.close(() => {
-      pool.end().finally(() => process.exit(0))
+      closeAll().finally(() => process.exit(0))
     })
     setTimeout(() => process.exit(1), 10_000).unref()
   }
@@ -48,20 +54,40 @@ async function resetPassword(username?: string, password?: string) {
     process.exit(1)
   }
   await waitForDb(5)
-  await migrate()
+  await migrate(defaultSchool.pool)
   const { hashPassword } = await import('./modules/auth/routes.js')
-  const r = await pool.query(
+  const r = await defaultSchool.pool.query(
     `UPDATE users SET password_hash = $1, must_change_password = TRUE, is_active = TRUE,
             token_version = token_version + 1, updated_at = now()
       WHERE lower(username) = lower($2) RETURNING username, role`,
     [await hashPassword(password), username],
   )
   console.log(r.rowCount ? `Password reset for ${r.rows[0].username} (${r.rows[0].role}). They must change it at next sign-in.` : `No user named "${username}".`)
-  await pool.end()
+  await closeAll()
   process.exit(r.rowCount ? 0 : 1)
 }
 
-const entry = process.argv[2] === 'reset-password' ? resetPassword(process.argv[3], process.argv[4]) : main()
+/**
+ * Creates the owner of the platform, or gives an existing owner a new temporary password (run inside the container):
+ *   node server/dist/index.js create-owner <username>
+ */
+async function createOwner(username?: string) {
+  if (!username || !/^[a-z0-9._-]{3,50}$/i.test(username)) {
+    console.error('Usage: create-owner <username>')
+    process.exit(1)
+  }
+  await waitForDb(5)
+  await startPlatform()
+  const { upsertOwner } = await import('./modules/platform/service.js')
+  console.log(`Owner "${username}" can sign in at /owner with this temporary password: ${await upsertOwner(username)}`)
+  await closeAll()
+  process.exit(0)
+}
+
+const entry = 
+  process.argv[2] === 'reset-password' ? resetPassword(process.argv[3], process.argv[4])
+  : process.argv[2] === 'create-owner' ? createOwner(process.argv[3])
+  : main()
 entry.catch((e) => {
   console.error('[itqaan] fatal error:', e)
   process.exit(1)

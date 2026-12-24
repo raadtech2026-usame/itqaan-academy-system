@@ -8,7 +8,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js'
 import { isoDate, money, optionalText, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { hashPassword, passwordSchema } from '../auth/routes.js'
-import { assertMayAssign, assertSelfUnchanged, permissionsInput, setClasses, storedPermissions } from '../users/routes.js'
+import { assertMayAssign, assertSelfUnchanged, permissionsInput, setClasses, storedPermissions, username } from '../users/routes.js'
 
 /**
  * Staff (Shaqaalaha): every employee — teachers, admin, cook, driver, cleaner, guard…
@@ -19,13 +19,7 @@ staffRouter.use(requireAuth, requirePermission('staff.manage'))
 
 const loginSchema = z.object({
   enabled: z.boolean().default(false),
-  username: z
-    .string()
-    .trim()
-    .min(3, 'Username must be at least 3 characters')
-    .max(50)
-    .regex(/^[a-zA-Z0-9._@+-]+$/, 'Use letters, numbers and . _ - @ + only (no spaces)')
-    .optional(),
+  username: username.optional(),
   role: z.enum(ROLES).default('teacher'),
   /** Ticked pages for a teacher or manager (null / missing = the role's default). */
   permissions: permissionsInput,

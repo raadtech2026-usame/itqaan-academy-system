@@ -13,6 +13,7 @@ import { healthRouter } from './health/routes.js'
 import { reportsRouter } from './reports/routes.js'
 import { settingsRouter } from './settings/routes.js'
 import { studentsRouter } from './students/routes.js'
+import { platformRouter } from './platform/routes.js'
 import { usersRouter } from './users/routes.js'
 import { publicRouter, websiteRouter } from './website/routes.js'
 
@@ -47,5 +48,6 @@ export const modules: AppModule[] = [
   { name: 'dashboard', basePath: 'dashboard', router: dashboardRouter },
   { name: 'reports', basePath: 'reports', router: reportsRouter },
   { name: 'website', basePath: 'website', router: websiteRouter },
+  { name: 'platform', basePath: 'platform', router: platformRouter },
   { name: 'public', basePath: 'public', router: publicRouter },
 ]

@@ -38,6 +38,8 @@ const dict = {
   'login.password': ['Furaha sirta ah', 'Password'],
   'login.submit': ['Gal', 'Sign in'],
   'login.forgot': ['Furaha ma ilowday? La xiriir maamulka.', 'Forgot your password? Contact the administrator.'],
+  'login.otherSchool': ['Ma aha {name}? Dugsi kale gal', 'Not {name}? Sign in to another school'],
+  'login.nameHere': ['Meel kasta oo kale wuxuu ku gelayaa: {name}', 'On any new device they sign in as: {name}'],
   'login.secure': ['Xiriir sugan oo ilaalsan', 'Secure, encrypted connection'],
   'pw.title': ['Beddel furahaaga', 'Change your password'],
   'pw.forced': ['Ammaanka awgiis, fadlan samee fure cusub ka hor intaadan sii wadin.', 'For security, please set a new password before continuing.'],

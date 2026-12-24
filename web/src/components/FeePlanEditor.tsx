@@ -2,6 +2,7 @@ import { Bus, GraduationCap, Sparkles, Utensils } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { tryComputeFees, type FeeBreakdown } from '@shared/fees'
 import { money } from '../lib/format'
+import { useAuth } from '../lib/auth'
 import { useT } from '../lib/i18n'
 import { Badge, Segmented, Switch } from './ui'
 
@@ -158,6 +159,10 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
   errors?: Record<string, string>
 }) {
   const { t } = useT()
+  const { app } = useAuth()
+  // An extra the school does not offer is hidden, unless this child already pays for it.
+  const bus = value.busEnabled || (app?.modules.includes('transport') ?? true)
+  const food = value.foodEnabled || (app?.modules.includes('meals') ?? true)
   const set = <K extends keyof FeePlanState>(k: K, v: FeePlanState[K]) => onChange({ ...value, [k]: v })
   return (
     <div className="space-y-3.5">
@@ -179,7 +184,7 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
         {feeFieldError(errors, 'tuitionAmount') && <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'tuitionAmount')}</p>}
       </FeeRow>
 
-      <FeeRow
+      {bus && <FeeRow
         active={value.busEnabled}
         icon={<Bus className="h-[18px] w-[18px]" />}
         title={t('enroll.bus')}
@@ -194,9 +199,9 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
           )}
         </div>
         {value.busEnabled && feeFieldError(errors, 'busAmount') && <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'busAmount')}</p>}
-      </FeeRow>
+      </FeeRow>}
 
-      <FeeRow
+      {food && <FeeRow
         active={value.foodEnabled}
         icon={<Utensils className="h-[18px] w-[18px]" />}
         title={t('enroll.food')}
@@ -211,7 +216,7 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
           )}
         </div>
         {value.foodEnabled && feeFieldError(errors, 'foodAmount') && <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'foodAmount')}</p>}
-      </FeeRow>
+      </FeeRow>}
 
       <FeeRow active={value.overrideEnabled} icon={<Sparkles className="h-[18px] w-[18px]" />} title={t('enroll.override')} badge={<Badge tone="gray">{t('common.optional')}</Badge>}>
         <Switch checked={value.overrideEnabled} onChange={(v) => set('overrideEnabled', v)} label={value.overrideEnabled ? t('common.yes') : t('common.no')} />

@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { SchoolModule } from '@shared/schools'
+import { applyBrand, brand } from './brand'
 import { api, setForbiddenHandler, setUnauthorizedHandler } from './api'
 
 export interface User {
@@ -22,6 +24,8 @@ export interface AppSettings {
     hours: string
     workingDays: number[]
   }
+  brand: { code: string; isDefault: boolean; color: string | null; accent: string | null; logo: string | null }
+  modules: SchoolModule[]
   currency: string
   teacherAttendanceEditDays: number
 }
@@ -49,7 +53,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshApp = useCallback(async () => {
     try {
-      setApp(await api.get<AppSettings>('/settings/app'))
+      const a = await api.get<AppSettings>('/settings/app')
+      applyBrand(a.brand.isDefault ? null : { ...a.brand, name: a.school.name, nameAr: a.school.nameAr })
+      setApp(a)
     } catch {
       /* not signed in or forced password change */
     }
@@ -104,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string) => {
-      const r = await api.post<{ user: User }>('/auth/login', { username, password })
+      const r = await api.post<{ user: User }>('/auth/login', { username, password, school: brand.code })
       setUser(r.user)
       return r.user
     },

@@ -3,7 +3,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, Button } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { applyBrand, brand, isDefaultSchool, logoUrl, type Brand } from '../lib/brand'
+import { SchoolName } from '../components/SchoolName'
 import { useT } from '../lib/i18n'
+
+type SchoolInfo = { name: string; nameAr: string; tagline: string; address: string; brand: Omit<Brand, 'name' | 'nameAr'> & { isDefault: boolean } }
 
 export default function Login() {
   const { t, lang, setLang } = useT()
@@ -13,11 +17,23 @@ export default function Login() {
   const [show, setShow] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [school, setSchool] = useState<{ name: string; nameAr: string; tagline: string } | null>(null)
+  const [school, setSchool] = useState<SchoolInfo | null>(null)
 
   useEffect(() => {
-    api.get<{ name: string; nameAr: string; tagline: string }>('/settings/public').then(setSchool).catch(() => {})
+    api
+      .get<SchoolInfo>('/settings/public', { school: brand.code })
+      .then((s) => {
+        applyBrand(s.brand.isDefault ? null : { ...s.brand, name: s.name, nameAr: s.nameAr })
+        setSchool(s)
+      })
+      .catch(() => {})
   }, [])
+
+  /** This device belongs to another school now: back to the common sign-in page. */
+  function forget() {
+    applyBrand(null)
+    setSchool(null)
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -49,13 +65,13 @@ export default function Login() {
           className="absolute -right-32 -top-32 h-[28rem] w-[28rem] rounded-full border-[40px] border-white/[0.03]"
         />
         <div className="relative flex items-center gap-3">
-          <img src="/logo.jpg" alt="" className="h-12 w-12 rounded-full border-2 border-amberGold-400 bg-white object-cover" />
+          <img src={logoUrl()} alt="" className="h-12 w-12 rounded-full border-2 border-amberGold-400 bg-white object-cover" />
           <div className="font-heading text-lg font-bold text-white">
-            ITQAAN <span className="font-medium text-amberGold-400">ACADEMY</span>
+            <SchoolName />
           </div>
         </div>
         <div className="relative max-w-md">
-          <div className="mb-4 font-arabic text-4xl leading-snug text-amberGold-300">{school?.nameAr || 'أكاديمية إتقان'}</div>
+          <div className="mb-4 font-arabic text-4xl leading-snug text-amberGold-300">{school?.nameAr || brand.nameAr}</div>
           <h1 className="font-heading text-4xl font-bold leading-tight text-white">
             {lang === 'so' ? 'Nidaamka Maamulka Xanaanada & Waxbarashada' : 'Kindergarten & Madrasah Management'}
           </h1>
@@ -72,7 +88,7 @@ export default function Login() {
             ))}
           </div>
         </div>
-        <div className="relative text-xs text-cream-300/60">{school?.name ?? 'Itqaan Academy'} · Suuq Liif, Madiino — Muqdisho</div>
+        <div className="relative text-xs text-cream-300/60">{isDefaultSchool() ? `${school?.name ?? 'Itqaan Academy'} · Suuq Liif, Madiino — Muqdisho` : [brand.name, school?.address].filter(Boolean).join(' · ')}</div>
       </div>
 
       {/* Form */}
@@ -93,7 +109,7 @@ export default function Login() {
         </div>
         <div className="flex flex-1 items-center justify-center px-5 pb-16">
           <form onSubmit={submit} className="w-full max-w-sm animate-fade-up">
-            <img src="/logo.jpg" alt="Itqaan Academy" className="mx-auto mb-5 h-20 w-20 rounded-full border-2 border-amberGold-400 bg-white object-cover shadow-card lg:hidden" />
+            <img src={logoUrl()} alt={brand.name} className="mx-auto mb-5 h-20 w-20 rounded-full border-2 border-amberGold-400 bg-white object-cover shadow-card lg:hidden" />
             <h2 className="font-heading text-3xl font-bold text-charcoal-900">{t('login.title')}</h2>
             <p className="mt-1.5 text-sm text-slate-500">{t('login.subtitle')}</p>
 
@@ -148,6 +164,11 @@ export default function Login() {
               </Button>
             </div>
             <p className="mt-6 text-center text-xs text-slate-500">{t('login.forgot')}</p>
+            {!isDefaultSchool() && (
+              <p className="mt-2 text-center text-xs">
+                <button type="button" className="font-semibold text-burgundy-800 hover:underline" onClick={forget}>{t('login.otherSchool', { name: brand.name })}</button>
+              </p>
+            )}
             <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="h-3.5 w-3.5" /> {t('login.secure')}
             </p>

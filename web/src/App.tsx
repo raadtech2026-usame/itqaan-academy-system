@@ -4,6 +4,7 @@ import { ChangePasswordForm } from './components/ChangePassword'
 import Layout from './components/Layout'
 import { Spinner } from './components/ui'
 import { useAuth } from './lib/auth'
+import { logoUrl } from './lib/brand'
 import { useT } from './lib/i18n'
 import Login from './pages/Login'
 import { REPORT_PERMISSIONS } from './lib/permissions'
@@ -37,7 +38,7 @@ function ForcedPasswordChange() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-cream-50 p-4">
       <div className="card w-full max-w-md p-7">
-        <img src="/logo.jpg" alt="" className="mx-auto mb-4 h-16 w-16 rounded-full border-2 border-amberGold-400 object-cover" />
+        <img src={logoUrl()} alt="" className="mx-auto mb-4 h-16 w-16 rounded-full border-2 border-amberGold-400 object-cover" />
         <h1 className="mb-5 text-center font-heading text-xl font-bold text-charcoal-900">{t('pw.title')}</h1>
         <ChangePasswordForm forced />
         <button type="button" onClick={logout} className="mt-4 w-full text-center text-sm text-slate-500 hover:text-charcoal-900">

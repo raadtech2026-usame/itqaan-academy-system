@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, EmptyState, ErrorState, Field, InvoiceStatusBadge, Modal, PageHeader, Pagination, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { logoUrl } from '../lib/brand'
 import { date, downloadCsv, money, periodLabel, todayISO } from '../lib/format'
 import { useApi, useDebounced } from '../lib/hooks'
 import { useT } from '../lib/i18n'
@@ -315,7 +316,7 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
           {/* Printable header */}
           <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-3">
-              <img src="/logo.jpg" alt="" className="h-12 w-12 rounded-full border border-amberGold-400 object-cover" />
+              <img src={logoUrl()} alt="" className="h-12 w-12 rounded-full border border-amberGold-400 object-cover" />
               <div>
                 <div className="font-heading font-bold text-burgundy-900">{app?.school.name}</div>
                 <div className="text-[11px] text-slate-500">{app?.school.address}</div>

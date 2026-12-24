@@ -6,14 +6,33 @@ import { badRequest, notFound } from '../../lib/errors.js'
 import { parseId } from '../../lib/validate.js'
 import { requireAnyPermission, requireAuth, requirePermission } from '../auth/middleware.js'
 import { can } from '../auth/permissions.js'
+import { currentSchool, type School } from '../../schools/context.js'
+import { platformPool } from '../../schools/registry.js'
 import { getAllSettings, getSetting, isSettingsKey, listEnrollmentFields, setSetting } from './service.js'
 
 export const settingsRouter = Router()
 
+/** How a school looks. null values = the built-in look. */
+const brandOf = (s: School) => ({
+  code: s.code,
+  isDefault: s.isDefault,
+  color: s.color,
+  accent: s.accent,
+  logo: s.logoVersion ? `/api/settings/logo/${s.code}?v=${s.logoVersion}` : null,
+})
+
 /** Public (unauthenticated) branding for the login screen. */
 settingsRouter.get('/public', async (_req, res) => {
   const school = await getSetting('school')
-  res.json({ name: school.name, nameAr: school.nameAr, tagline: school.tagline })
+  res.json({ name: school.name, nameAr: school.nameAr, tagline: school.tagline, address: school.address, brand: brandOf(currentSchool()) })
+})
+
+/** A school's logo (shown on its sign-in page, so no sign-in needed). */
+settingsRouter.get('/logo/:code', async (req, res) => {
+  const r = await platformPool.query('SELECT logo, logo_mime FROM schools WHERE code = $1 AND logo IS NOT NULL', [String(req.params.code)])
+  if (!r.rowCount) throw notFound('Logo')
+  // The address carries the version, so it can be cached for good.
+  res.set('Cache-Control', 'public, max-age=31536000, immutable').type(r.rows[0].logo_mime).send(r.rows[0].logo)
 })
 
 settingsRouter.use(requireAuth)
@@ -23,6 +42,8 @@ settingsRouter.get('/app', async (_req, res) => {
   const s = await getAllSettings()
   res.json({
     school: s.school,
+    brand: brandOf(currentSchool()),
+    modules: currentSchool().modules,
     currency: s.fees.currency,
     teacherAttendanceEditDays: s.permissions.teacherAttendanceEditDays,
   })

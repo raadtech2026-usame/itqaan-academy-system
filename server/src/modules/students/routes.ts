@@ -5,6 +5,7 @@ import { logActivity } from '../../lib/activity.js'
 import { addDays, todayISO } from '../../lib/dates.js'
 import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, optionalText, pagination, parseId, phone } from '../../lib/validate.js'
+import { currentSchool } from '../../schools/context.js'
 import { requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
 import { assertClassAccess, classScope } from '../auth/scope.js'
 import { can, seesAllClasses } from '../auth/permissions.js'
@@ -119,7 +120,8 @@ const enrollSchema = z.object({
 
 async function nextAdmissionNo(db: Queryable) {
   const r = await one<{ n: number }>(`SELECT nextval('admission_no_seq')::int AS n`, [], db)
-  return `ITQ-${todayISO().slice(0, 4)}-${String(r!.n).padStart(4, '0')}`
+  const school = currentSchool()
+  return `${school.isDefault ? 'ITQ' : school.code.slice(0, 3).toUpperCase()}-${todayISO().slice(0, 4)}-${String(r!.n).padStart(4, '0')}`
 }
 
 async function assertActiveClass(db: Queryable, classId: number) {
@@ -151,6 +153,8 @@ async function assertStudentClass(user: SessionUser, classId: number | null, db:
 // The fee plan and first invoice are part of enrolling; taking money at the desk needs the fees permission.
 studentsRouter.post('/enroll', requirePermission('students.write'), async (req, res) => {
   const d = enrollSchema.parse(req.body)
+  // A school without the finance part never bills anyone.
+  if (!currentSchool().modules.includes('finance')) Object.assign(d, { invoice: { create: false }, registrationFee: 0, payment: undefined })
   if (d.payment && d.payment.amount > 0 && !can(req.user!, 'fees.write')) throw forbidden('You are not allowed to record payments')
   const result = await tx(async (c) => {
     await assertStudentClass(req.user!, d.student.classId, c)

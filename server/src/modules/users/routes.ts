@@ -7,6 +7,9 @@ import { optionalText, parseId } from '../../lib/validate.js'
 import { effectivePermissions, normalizePermissions, ROLES, TEACHER_DEFAULT_PERMISSIONS, type Role } from '../../../../shared/constants.js'
 import { requireAnyPermission, requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
 import { can } from '../auth/permissions.js'
+import { splitLogin } from '../../../../shared/schools.js'
+import { currentSchool } from '../../schools/context.js'
+import { isKnownSchool } from '../../schools/registry.js'
 import { hashPassword, passwordSchema } from '../auth/routes.js'
 
 export const usersRouter = Router()
@@ -54,12 +57,14 @@ export function assertSelfUnchanged(next: { role: Role; permissions: string[] | 
   }
 }
 
-const username = z
+export const username = z
   .string()
   .trim()
   .min(3, 'Username must be at least 3 characters')
   .max(50)
   .regex(/^[a-zA-Z0-9._@+-]+$/, 'Use letters, numbers and . _ - @ + only (no spaces)')
+  // "@school" at the end is how other schools sign in, so no username may look like that.
+  .refine((u) => (currentSchool().isDefault ? !splitLogin(u, isKnownSchool).school : !u.includes('@')), 'Leave out the @ part')
 
 const baseSchema = z.object({
   username,

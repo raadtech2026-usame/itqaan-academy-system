@@ -1,0 +1,125 @@
+import crypto from 'node:crypto'
+import { DEFAULT_SCHOOL_CODE, type SchoolModule } from '../../../../shared/schools.js'
+import { one, query, tx } from '../../db.js'
+import { conflict, notFound } from '../../lib/errors.js'
+import { inSchool } from '../../schools/context.js'
+import {
+  createSchoolDatabase, defaultSchool, discardFailedSchool, getSchool, openUnfinished, platformPool, reloadSchools, SCHOOL_COLUMNS, schoolRow,
+  type SchoolRow,
+} from '../../schools/registry.js'
+import { hashPassword } from '../auth/routes.js'
+import { settingsDefaults, setSetting } from '../settings/service.js'
+
+export const temporaryPassword = () => `${crypto.randomBytes(6).toString('base64url')}7a`
+
+export async function upsertOwner(username: string): Promise<string> {
+  const password = temporaryPassword()
+  await platformPool.query(
+    `INSERT INTO owners (username, password_hash) VALUES ($1, $2)
+     ON CONFLICT (lower(username)) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = TRUE, token_version = owners.token_version + 1`,
+    [username, await hashPassword(password)],
+  )
+  return password
+}
+
+export const ownerLog = (ownerId: number, action: string, school: string | null = null) =>
+  platformPool.query('INSERT INTO owner_log (owner_id, action, school) VALUES ($1, $2, $3)', [ownerId, action, school])
+
+export interface NewSchool {
+  code: string
+  name: string
+  nameAr: string
+  tagline: string
+  phone: string
+  address: string
+  currency: string
+  workingDays: number[]
+  classes: string[]
+  modules: SchoolModule[]
+  color: string | null
+  accent: string | null
+  contactName: string
+  contactPhone: string
+  adminName: string
+  adminUsername: string
+}
+
+/** Makes a school: its own database, settings, classes and first administrator. All of it, or nothing. */
+export async function createSchool(s: NewSchool): Promise<{ password: string }> {
+  if (s.code === DEFAULT_SCHOOL_CODE || schoolRow(s.code)) throw conflict('This school code is already taken')
+  const clash = await defaultSchool.pool.query('SELECT 1 FROM users WHERE lower(username) LIKE $1', [`%@${s.code}`])
+  if (clash.rowCount) throw conflict('An existing username ends with this school code. Choose another code.')
+  await createSchoolDatabase(s.code)
+  try {
+    await platformPool.query(
+      `INSERT INTO schools (code, name, modules, color, accent, contact_name, contact_phone) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [s.code, s.name, s.modules, s.color, s.accent, s.contactName, s.contactPhone],
+    )
+    const school = { ...(await openUnfinished(s.code)), name: s.name, modules: s.modules }
+    const password = temporaryPassword()
+    await inSchool(school, () => fillNewSchool(s, password))
+    await platformPool.query(`UPDATE schools SET status = 'active' WHERE code = $1`, [s.code])
+    await reloadSchools()
+    return { password }
+  } catch (e) {
+    await platformPool.query(`DELETE FROM schools WHERE code = $1 AND status = 'creating'`, [s.code]).catch(() => {})
+    await discardFailedSchool(s.code).catch((err) => console.error(`[school ${s.code}] clean-up failed:`, (err as Error).message))
+    throw e
+  }
+}
+
+async function fillNewSchool(s: NewSchool, password: string) {
+  const hash = await hashPassword(password)
+  await tx(async (c) => {
+    await setSetting('school', { name: s.name, nameAr: s.nameAr, tagline: s.tagline, phone: s.phone, phoneAlt: '', address: s.address, hours: '', workingDays: s.workingDays }, null, c)
+    await setSetting('fees', { ...settingsDefaults.fees, currency: s.currency }, null, c)
+    for (const key of ['permissions', 'hifdh', 'hifdhScoring'] as const) await setSetting(key, settingsDefaults[key], null, c)
+    for (const [i, name] of s.classes.entries()) {
+      await query('INSERT INTO classes (name, capacity, sort_order, hifdh_enabled) VALUES ($1, 25, $2, $3)', [name, i + 1, s.modules.includes('hifdh')], c)
+    }
+    const admin = await one<{ id: number }>(
+      `INSERT INTO users (username, password_hash, full_name, role, must_change_password) VALUES ($1, $2, $3, 'admin', TRUE) RETURNING id`,
+      [s.adminUsername, hash, s.adminName],
+      c,
+    )
+    await query(`INSERT INTO staff (full_name, position, user_id) VALUES ($1, 'admin', $2)`, [s.adminName, admin!.id], c)
+  })
+}
+
+/** New temporary password for a school's first administrator (they lost theirs). */
+export async function resetSchoolAdmin(code: string): Promise<{ username: string; password: string }> {
+  const password = temporaryPassword()
+  const hash = await hashPassword(password)
+  const u = await inSchool(await getSchool(code, true), () =>
+    one<{ username: string }>(
+      `UPDATE users SET password_hash = $1, must_change_password = TRUE, is_active = TRUE, token_version = token_version + 1, updated_at = now()
+        WHERE id = (SELECT id FROM users WHERE role = 'admin' ORDER BY is_active DESC, id LIMIT 1) RETURNING username`,
+      [hash],
+    ),
+  )
+  if (!u) throw notFound('Administrator')
+  return { username: `${u.username}@${code}`, password }
+}
+
+/** Sizes only. The owner's panel never shows names, marks or money of a school. */
+export async function schoolCounts(code: string) {
+  try {
+    return await inSchool(await getSchool(code, true), () =>
+      one(`SELECT (SELECT count(*)::int FROM students WHERE status = 'active') AS students,
+                  (SELECT count(*)::int FROM users WHERE is_active) AS users,
+                  (SELECT max(last_login_at) FROM users) AS last_login`),
+    )
+  } catch {
+    return null
+  }
+}
+
+export async function listSchools() {
+  const r = await platformPool.query<SchoolRow>(`SELECT ${SCHOOL_COLUMNS} FROM schools ORDER BY created_at`)
+  const out = []
+  for (const row of r.rows) out.push({ ...row, isDefault: false, counts: row.status === 'creating' ? null : await schoolCounts(row.code) })
+  return [
+    { code: DEFAULT_SCHOOL_CODE, name: defaultSchool.name, status: 'active', modules: [...defaultSchool.modules], color: null, accent: null, logo_version: 0, contact_name: '', contact_phone: '', created_at: null, isDefault: true, counts: await schoolCounts(DEFAULT_SCHOOL_CODE) },
+    ...out,
+  ]
+}

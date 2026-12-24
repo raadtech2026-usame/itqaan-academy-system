@@ -6,6 +6,7 @@ import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Moda
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { date, money, relativeTime, todayISO } from '../lib/format'
+import { brand, isDefaultSchool } from '../lib/brand'
 import { useApi } from '../lib/hooks'
 import { useT, type TKey } from '../lib/i18n'
 import { useToast } from '../lib/toast'
@@ -128,7 +129,7 @@ export default function Staff() {
                 {s.user_id ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone={s.role === 'admin' ? 'burgundy' : s.role === 'manager' ? 'amber' : 'green'} icon={s.role !== 'teacher' ? <ShieldCheck className="h-3 w-3" /> : undefined}>
-                      @{s.username} · {t(`role.${s.role ?? 'teacher'}`)}
+                      @{s.username}{isDefaultSchool() ? '' : `@${brand.code}`} · {t(`role.${s.role ?? 'teacher'}`)}
                     </Badge>
                     {!s.login_active && <Badge tone="red">{t('staff.loginOff')}</Badge>}
                     {s.login_active && <span>{t('teachers.lastLogin')}: {s.last_login_at ? relativeTime(s.last_login_at, lang) : t('teachers.never')}</span>}
@@ -306,7 +307,7 @@ function StaffModal({ staff, classes, isSelf, onClose, onSaved }: {
           {login.enabled && (
             <div className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
-                <Field label={t('teachers.username')} required error={errors['login.username'] ?? errors.username}>
+                <Field label={t('teachers.username')} required hint={!isDefaultSchool() && login.username ? t('login.nameHere', { name: `${login.username}@${brand.code}` }) : undefined} error={errors['login.username'] ?? errors.username}>
                   <input className="input" autoCapitalize="none" spellCheck={false} value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value.replace(/\s/g, '') })} />
                 </Field>
                 <Field label={t('teachers.role')}>

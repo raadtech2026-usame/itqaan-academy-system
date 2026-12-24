@@ -10,7 +10,9 @@ import {
   type AccessArea,
   type AccessLevel,
   type AccessSection,
+  type Permission,
 } from '@shared/constants'
+import { SCHOOL_MODULES, withinModules } from '@shared/schools'
 import { useAuth } from '../lib/auth'
 import { useT, type TKey } from '../lib/i18n'
 import { menuFor } from '../lib/nav'
@@ -52,13 +54,15 @@ export function PermissionBadges({ role, permissions }: { role: LoginRole; permi
  */
 export function PermissionEditor({ role, value, onChange, disabled }: { role: LoginRole; value: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
   const { t } = useT()
-  const { can } = useAuth()
+  const { can, app } = useAuth()
+  // Areas of a part this school does not have are left out altogether.
+  const available = ACCESS_AREAS.filter((a) => a.levels.some((l) => withinModules([...l.grants], app?.modules ?? SCHOOL_MODULES).length))
   const mayGrant = (area: AccessArea, level: AccessLevel) => area.levels.find((l) => l.key === level)!.grants.every((p) => can(p))
   const isDefault = role === 'teacher' && sameSet(value, TEACHER_DEFAULT_PERMISSIONS)
 
   const setSection = (section: AccessSection, open: boolean) =>
     onChange(
-      ACCESS_AREAS.filter((a) => a.section === section).reduce<string[]>((perms, a) => {
+      available.filter((a) => a.section === section).reduce<string[]>((perms, a) => {
         const top = [...a.levels].reverse().find((l) => mayGrant(a, l.key))
         return open ? (top ? setAreaLevel(perms, a, top.key) : perms) : setAreaLevel(perms, a, null)
       }, value),
@@ -102,7 +106,8 @@ export function PermissionEditor({ role, value, onChange, disabled }: { role: Lo
       )}
 
       {SECTIONS.map((section) => {
-        const areas = ACCESS_AREAS.filter((a) => a.section === section)
+        const areas = available.filter((a) => a.section === section)
+        if (!areas.length) return null
         return (
           <section key={section} className="overflow-hidden rounded-xl border border-slate-200">
             <header className="flex items-center justify-between gap-2 bg-cream-50 px-3 py-2">
@@ -155,7 +160,7 @@ export function PermissionEditor({ role, value, onChange, disabled }: { role: Lo
       <div className="rounded-xl bg-cream-50 p-3" aria-live="polite">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-charcoal-900"><Eye className="h-3.5 w-3.5" />{t('perm.preview')}</div>
         <div className="flex flex-wrap gap-1.5">
-          {menuFor(value).map((i) => (
+          {menuFor([...withinModules(value as Permission[], app?.modules ?? SCHOOL_MODULES)]).map((i) => (
             <span key={i.to} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-charcoal-800">
               <i.icon className="h-3.5 w-3.5 text-burgundy-700" />{t(i.label)}
             </span>

@@ -92,6 +92,8 @@ export default function Classes() {
 function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: () => void; onSaved: () => void }) {
   const { t } = useT()
   const toast = useToast()
+  const { app } = useAuth()
+  const hifdh = app?.modules.includes('hifdh') ?? true
   const teachers = useApi<{ id: number; full_name: string; is_active: boolean }[]>('/users', { role: 'teacher' })
   const [f, setF] = useState({
     name: cls?.name ?? '',
@@ -101,7 +103,7 @@ function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: 
     capacity: cls?.capacity ? String(cls.capacity) : '',
     defaultTuition: cls?.default_tuition != null ? String(cls.default_tuition) : '',
     isActive: cls?.is_active ?? true,
-    hifdhEnabled: cls?.hifdh_enabled ?? true,
+    hifdhEnabled: cls?.hifdh_enabled ?? hifdh,
     sortOrder: String(cls?.sort_order ?? 0),
     teacherIds: cls?.teachers.map((x) => x.id) ?? [],
   })
@@ -149,7 +151,8 @@ function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: 
     <Modal open onClose={onClose} title={cls ? `${t('common.edit')} — ${cls.name}` : t('classes.new')} size="lg">
       <form onSubmit={save} className="space-y-4">
         {msg && <Alert tone="red">{msg}</Alert>}
-        <Field label={t('classes.program')} required>
+        {/* Only a choice where the school has the Qur'an part */}
+        {hifdh && <Field label={t('classes.program')} required>
           <div className="grid gap-2 sm:grid-cols-2">
             {([true, false] as const).map((q) => {
               const on = f.hifdhEnabled === q
@@ -167,7 +170,7 @@ function ClassModal({ cls, onClose, onSaved }: { cls: ClassRow | null; onClose: 
               )
             })}
           </div>
-        </Field>
+        </Field>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('common.name')} required error={errors.name}>
             <input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} required />

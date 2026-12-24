@@ -1,3 +1,5 @@
+import { withinModules } from '../../../../shared/schools.js'
+import { currentSchool } from '../../schools/context.js'
 import { effectivePermissions, hasPermission, type Permission, type Role } from '../../../../shared/constants.js'
 
 /**
@@ -15,9 +17,13 @@ export function can(user: PermissionHolder, permission: Permission): boolean {
   return hasPermission(user.permissions, permission)
 }
 
+/** What a user may do here: their own access, minus the parts their school does not have. */
+export const permissionsOf = (role: Role, custom: readonly string[] | null | undefined) =>
+  withinModules(effectivePermissions(role, custom), currentSchool().modules)
+
 /** The list sent to the browser ('*' for admin). */
 export function permissionsFor(role: Role, custom: readonly string[] | null | undefined): Permission[] | ['*'] {
-  const perms = effectivePermissions(role, custom)
+  const perms = permissionsOf(role, custom)
   return perms === '*' ? ['*'] : perms
 }
 
