@@ -59,6 +59,7 @@ export const PERMISSIONS = [
   'schedule.write',
   'hifdh.read',
   'hifdh.write',
+  'website.manage',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
@@ -91,6 +92,7 @@ export const PERMISSION_GROUPS: readonly { key: string; read: Permission; write?
   { key: 'reports', read: 'reports.read' },
   { key: 'staff', read: 'staff.manage' },
   { key: 'settings', read: 'settings.manage' },
+  { key: 'website', read: 'website.manage' },
 ]
 
 /** Permissions that can be ticked for a user (everything in PERMISSION_GROUPS). */

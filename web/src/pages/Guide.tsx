@@ -1,4 +1,4 @@
-import { BookOpen, BookOpenCheck, CalendarClock, ClipboardCheck, GraduationCap, HelpCircle, LayoutDashboard, Layers, Lightbulb, Mic, Settings, Trophy, UserPlus, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookOpenCheck, CalendarClock, ClipboardCheck, Globe, GraduationCap, HelpCircle, LayoutDashboard, Layers, Lightbulb, Mic, Settings, Trophy, UserPlus, UsersRound, Wallet, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, PageHeader, Segmented } from '../components/ui'
@@ -255,6 +255,20 @@ const SECTIONS: Section[] = [
     steps: [
       ['Lacagaha → samee biilasha bisha oo diiwaangeli lacagaha la helay.', 'Fees → generate the month\'s invoices and record payments received.'],
       ['Warbixinno → dooro warbixinta, taariikhda, kadibna soo saar ama daabac.', 'Reports → pick a report and dates, then export or print.'],
+    ],
+  },
+  {
+    id: 'a-website',
+    role: 'admin',
+    icon: Globe,
+    title: ['G. Website-ka (itqaanacademy.com)', 'G. The website (itqaanacademy.com)'],
+    intro: ['Website-ka → ka beddel qoraallada, jadwalka, xeerarka, macallimiinta iyo sawirrada adigoon code taaban.', 'Website → change the text, schedule, rules, teachers and pictures without touching code.'],
+    to: '/website',
+    steps: [
+      ['Bidixda ka dooro qaybta (tusaale "Jadwalka maalinta"), kadibna wax ka beddel. Liisaska: "Ku dar", fallaarta kor/hoos si loo kala horreysiiyo, qashinka si loo tirtiro.', 'Pick a section on the left (e.g. "Daily schedule") and edit it. Lists: "Add", the up/down arrows to reorder, the bin to remove.'],
+      ['Sawir: "Beddel sawirka" → soo geli mid cusub (telefoonka ama kombiyuutarka) ama dooro mid hore. Sawirka si toos ah ayaa loo yareynayaa.', 'Pictures: "Change picture" → upload a new one (phone or computer) or pick an earlier one. It is resized automatically.'],
+      ['Qayb kasta waad qarin kartaa ("Qaybtan ka muuji website-ka"). "Nidaamka & xeerarka" iyo "Sawirrada" way qarsoon yihiin ilaa aad shiddo.', 'Any section can be hidden ("Show this section on the website"). "Rules" and "Gallery" stay hidden until you switch them on.'],
+      ['Taabo "Kaydi". Website-ku wuxuu muujinayaa isbeddelka hal daqiiqo gudaheed. Qof kale waxaad siin kartaa ogolaanshaha "Website-ka" bogga Shaqaalaha.', 'Press "Save". The website shows the change within a minute. Give someone else the "Website" permission on the Staff page.'],
     ],
   },
 ]

@@ -103,6 +103,19 @@ an English toggle).
 - Every request is validated with zod. Database constraints back up the business rules.
 - An activity log records enrollments, payments, voids, attendance saves and settings changes.
 
+### Public website management
+
+The **Website** page (permission `website.manage`) edits the text, schedule, rules, teachers, FAQ
+and pictures of the public website (itqaanacademy.com, repo `itqaan-academy`) without a redeploy:
+
+- Content is one JSON document (`app_settings` key `website`), validated by
+  `server/src/modules/website/schema.ts`. Its shape and default text live in `shared/website.ts`.
+- Pictures are resized in the browser (max 1600px JPEG) and stored in `website_media`, so they
+  survive redeploys without a volume. Only real JPEG/PNG/WebP bytes are accepted (max 5 MB).
+- The website reads `GET /api/public/website` (cached 60 s) and falls back to its bundled
+  `src/content-defaults.json`. After changing `WEBSITE_DEFAULTS`, run `npm run website:defaults`
+  to refresh that file in the website repo.
+
 ---
 
 ## Project structure
@@ -207,4 +220,6 @@ All endpoints are under `/api`. Every request except `GET` needs the header
 | guardians | `GET /guardians` · `GET /guardians/lookup?phone=` · `GET/PUT /guardians/:id` |
 | expenses | `GET/POST /expenses` · `PUT /expenses/:id` · `POST /expenses/:id/void` · `GET/POST /expenses/payroll` · `GET /expenses/summary` |
 | reports | `GET /reports/overview` · `/attendance` · `/payments` · `/balances` · `/roster` · `/health` · `/profit` |
+| website | `GET/PUT /website` · `GET/POST /website/media` · `DELETE /website/media/:id` (permission `website.manage`) |
+| public | `GET /public/website` · `GET /public/media/:id` (no sign-in, CORS open, for itqaanacademy.com) |
 | settings | `GET /settings/public` · `GET /settings/app` · `GET /settings` · `PUT /settings/:key` · `/settings/enrollment-fields` CRUD |

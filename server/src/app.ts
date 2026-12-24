@@ -24,7 +24,8 @@ export function createApp() {
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:', 'blob:'],
+          // The Website page previews pictures that live on the public website.
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://itqaanacademy.com'],
           connectSrc: ["'self'"],
           // PDF previews: the report is generated in the browser and shown from a blob: URL.
           frameSrc: ["'self'", 'blob:'],
@@ -37,7 +38,9 @@ export function createApp() {
     }),
   )
   app.use(compression())
-  app.use(express.json({ limit: '1mb' }))
+  // Picture uploads parse their own (larger) body; everything else is capped at 1 MB.
+  const json = express.json({ limit: '1mb' })
+  app.use((req, res, next) => (req.path === '/api/website/media' && req.method === 'POST' ? next() : json(req, res, next)))
   app.use(cookieParser())
   app.use(
     morgan(config.isProd ? 'combined' : 'dev', {

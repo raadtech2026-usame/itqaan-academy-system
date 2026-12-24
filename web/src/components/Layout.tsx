@@ -5,6 +5,7 @@ import {
   CalendarClock,
   ClipboardCheck,
   Contact,
+  Globe,
   HelpCircle,
   KeyRound,
   LayoutDashboard,
@@ -73,6 +74,7 @@ const NAV: NavSection[] = [
     label: 'nav.section.admin',
     items: [
       { to: '/staff', label: 'nav.teachers', icon: UsersRound, permission: 'staff.manage' },
+      { to: '/website', label: 'nav.website', icon: Globe, permission: 'website.manage' },
       { to: '/settings', label: 'nav.settings', icon: Settings, permission: 'settings.manage' },
     ],
   },

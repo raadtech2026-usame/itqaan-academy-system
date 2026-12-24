@@ -19,6 +19,7 @@ const dict = {
   'nav.classes': ['Fasallada', 'Classes'],
   'nav.reports': ['Warbixinno', 'Reports'],
   'nav.settings': ['Habaynta', 'Settings'],
+  'nav.website': ['Website-ka', 'Website'],
   'nav.myClasses': ['Fasalladayda', 'My Classes'],
   'nav.section.main': ['Guud', 'Overview'],
   'nav.section.academics': ['Waxbarasho', 'Academics'],
@@ -383,6 +384,8 @@ const dict = {
   'perm.d.staff': ['Ku dar shaqaale, mushahar, akoon iyo ogolaansho', 'Add staff, salaries, logins and permissions'],
   'perm.g.settings': ['Habaynta', 'Settings'],
   'perm.d.settings': ['Xogta dugsiga, lacagaha caadiga, foomka diiwaangelinta', 'School details, fee defaults, enrollment form'],
+  'perm.g.website': ['Website-ka', 'Website'],
+  'perm.d.website': ['Qoraallada, jadwalka, macallimiinta iyo sawirrada itqaanacademy.com', 'Text, schedule, teachers and pictures on itqaanacademy.com'],
   'perm.short.dashboard': ['Dashboard', 'Dashboard'],
   'perm.short.students': ['Ardayda', 'Students'],
   'perm.short.attendance': ['Xaadirin', 'Attendance'],
@@ -394,6 +397,7 @@ const dict = {
   'perm.short.reports': ['Warbixin lacag', 'Fin. reports'],
   'perm.short.staff': ['Shaqaalaha', 'Staff'],
   'perm.short.settings': ['Habayn', 'Settings'],
+  'perm.short.website': ['Website', 'Website'],
 
   // ── Classes
   'classes.title': ['Fasallada / Xalqadaha', 'Classes / Halaqas'],

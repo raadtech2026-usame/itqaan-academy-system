@@ -24,6 +24,7 @@ const HifdhWeek = lazy(() => import('./pages/HifdhWeek'))
 const Guide = lazy(() => import('./pages/Guide'))
 const Reports = lazy(() => import('./pages/Reports'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
+const WebsitePage = lazy(() => import('./pages/Website'))
 
 function Guard({ permission, children }: { permission: string | readonly string[]; children: ReactNode }) {
   const { can } = useAuth()
@@ -74,6 +75,7 @@ export default function App() {
           <Route path="families" element={<Guard permission="students.write"><Families /></Guard>} />
           <Route path="classes" element={<Guard permission="classes.write"><Classes /></Guard>} />
           <Route path="reports" element={<Guard permission={REPORT_PERMISSIONS}><Reports /></Guard>} />
+          <Route path="website" element={<Guard permission="website.manage"><WebsitePage /></Guard>} />
           <Route path="settings" element={<Guard permission="settings.manage"><SettingsPage /></Guard>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
