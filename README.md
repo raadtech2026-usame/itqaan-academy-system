@@ -184,7 +184,7 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the full step-by-step guide
 2. In Coolify, create a new resource from the GitHub repo and choose the **Docker Compose** build
    pack (it uses `docker-compose.yml`).
 3. Set these environment variables: `POSTGRES_PASSWORD`, `JWT_SECRET` and `ADMIN_PASSWORD`.
-4. Give the `app` service a domain on port 4000, e.g. `https://nidaam.itqaankids.com:4000`. Coolify
+4. Give the `app` service a domain on port 4000, e.g. `https://app.itqaanacademy.com:4000`. Coolify
    (Traefik) handles HTTPS.
 5. Deploy, then check `https://<domain>/api/health`.
 

@@ -8,7 +8,7 @@ it doesn't touch anything that's already running.
 
 ## 0. Before you start
 
-- A domain or subdomain for the system, for example `nidaam.itqaankids.com`. Add a DNS **A
+- A domain or subdomain for the system, for example `app.itqaanacademy.com`. Add a DNS **A
   record** pointing it to the VPS IP.
 - Generate two secrets on your PC:
   ```bash
@@ -51,11 +51,11 @@ built-in scheduled database backups.
    | `ADMIN_FULL_NAME` | `Maryan — Maamulka` *(optional)* |
 
 5. Under the services list, set the domain for the **`app`** service to
-   `https://nidaam.itqaankids.com:4000`. The `:4000` tells Coolify which container port to route
+   `https://app.itqaanacademy.com:4000`. The `:4000` tells Coolify which container port to route
    to. Coolify issues the HTTPS certificate automatically.
 6. Click **Deploy**. On first start the container runs the migrations, creates the admin account
    and the academy's classes. No demo data is ever created.
-7. Check `https://nidaam.itqaankids.com/api/health`. It should return `{"status":"ok","db":"up",…}`.
+7. Check `https://app.itqaanacademy.com/api/health`. It should return `{"status":"ok","db":"up",…}`.
 
 ### Option B: Coolify-managed PostgreSQL plus a Dockerfile app (recommended for backups)
 
@@ -65,7 +65,7 @@ built-in scheduled database backups.
    **Dockerfile**. Set **Ports Exposes** to `4000`.
 3. Environment variables: the same as in Option A, except replace `POSTGRES_*` with:
    `DATABASE_URL` = the database's **internal** connection URL, copied from the database page.
-4. Set the domain to `https://nidaam.itqaankids.com`, set the health check path to `/api/health`,
+4. Set the domain to `https://app.itqaanacademy.com`, set the health check path to `/api/health`,
    and deploy.
 
 ## 3. After the first deploy
