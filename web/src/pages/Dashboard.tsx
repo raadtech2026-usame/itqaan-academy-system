@@ -46,12 +46,12 @@ interface Summary {
   today: string
   period: string
   isWorkingDay: boolean
-  students: { active: number; boys: number; girls: number; new_this_month: number; demo: number; byClass: { id: number; name: string; capacity: number | null; students: number }[] }
+  students: { active: number; boys: number; girls: number; new_this_month: number; demo: number; byClass: { id: number; name: string; capacity: number | null; students: number }[] } | null
   attendance: {
     today: { marked: number; present: number; late: number; absent: number; excused: number; expected: number; rate: number | null; classesMarked: number; classesTotal: number }
     classes: { id: number; name: string; students: number; marked: number; teachers: string }[]
     trend: { date: string; marked: number; present: number; late: number; absent: number; excused: number; rate: number | null }[]
-  }
+  } | null
   fees: {
     period: string
     expected: number
@@ -63,11 +63,11 @@ interface Summary {
     months: { period: string; expected: number; collected: number }[]
     components: { item_type: string; amount: number }[]
     overdue: { invoices: number; amount: number; students: number }
-  }
-  profit: { income: number; expenses: number; net: number }
-  teachers: { active: number; assigned: number; active_week: number }
-  recentPayments: { id: number; receipt_no: string; amount: number; method: string; paid_on: string; student_name: string; student_id: number }[]
-  activity: { id: number; action: string; summary: string; created_at: string; user_name: string | null }[]
+  } | null
+  profit: { income: number; expenses: number; net: number } | null
+  teachers: { active: number; assigned: number; active_week: number } | null
+  recentPayments: { id: number; receipt_no: string; amount: number; method: string; paid_on: string; student_name: string; student_id: number }[] | null
+  activity: { id: number; action: string; summary: string; created_at: string; user_name: string | null }[] | null
 }
 
 function Kpi({ icon: Icon, label, value, hint, tone, meter, to }: {
@@ -128,7 +128,7 @@ function ChartTooltip({ active, payload, label, formatter, labelFormatter }: {
   )
 }
 
-function AttendanceBreakdown({ s }: { s: Summary['attendance']['today'] }) {
+function AttendanceBreakdown({ s }: { s: NonNullable<Summary['attendance']>['today'] }) {
   const { t } = useT()
   const parts = [
     { key: 'present', n: s.present, icon: CheckCircle2, label: t('att.present') },
@@ -163,9 +163,10 @@ function AttendanceBreakdown({ s }: { s: Summary['attendance']['today'] }) {
   )
 }
 
-function AdminDashboard() {
+/** Home for administrators and managers: one card per open area. */
+function SchoolDashboard() {
   const { t, lang } = useT()
-  const { user, app } = useAuth()
+  const { user, app, can } = useAuth()
   const { data, error, loading, reload } = useApi<Summary>('/dashboard/summary')
   const cur = app?.currency ?? 'USD'
   const hour = new Date().getHours()
@@ -186,8 +187,10 @@ function AdminDashboard() {
     )
   }
   if (!data) return null
-  const a = data.attendance.today
-  const f = data.fees
+  // Only the areas open to this person come back from the server; the rest are null and get no card.
+  const { students, attendance, fees: f, profit, teachers, recentPayments, activity } = data
+  const a = attendance?.today
+  const nothing = !students && !attendance && !f && !profit && !teachers && !activity
   const compLabel: Record<string, string> = {
     tuition: t('enroll.tuition'),
     bus: t('enroll.bus'),
@@ -197,13 +200,14 @@ function AdminDashboard() {
     registration: t('enroll.registration'),
   }
   const compColor: Record<string, string> = { tuition: SERIES.s1, bus: SERIES.s2, food: SERIES.s3 }
-  const positives = f.components.filter((c) => c.amount > 0).sort((x, y) => ['tuition', 'bus', 'food'].indexOf(x.item_type) - ['tuition', 'bus', 'food'].indexOf(y.item_type))
+  const positives = (f?.components ?? []).filter((c) => c.amount > 0).sort((x, y) => ['tuition', 'bus', 'food'].indexOf(x.item_type) - ['tuition', 'bus', 'food'].indexOf(y.item_type))
   const compTotal = positives.reduce((s, c) => s + c.amount, 0) || 1
-  const reductions = f.components.filter((c) => c.amount < 0).reduce((s, c) => s + c.amount, 0)
-  const maxClass = Math.max(1, ...data.students.byClass.map((c) => Math.max(c.students, c.capacity ?? 0)))
+  const reductions = (f?.components ?? []).filter((c) => c.amount < 0).reduce((s, c) => s + c.amount, 0)
+  const maxClass = Math.max(1, ...(students?.byClass ?? []).map((c) => Math.max(c.students, c.capacity ?? 0)))
   // Skip months before the first invoice ever issued (a new school has no history yet).
-  const firstBilled = f.months.findIndex((m) => m.expected > 0)
-  const feeMonths = firstBilled > 0 ? f.months.slice(firstBilled) : f.months
+  const months = f?.months ?? []
+  const firstBilled = months.findIndex((m) => m.expected > 0)
+  const feeMonths = firstBilled > 0 ? months.slice(firstBilled) : months
 
   return (
     <div className="space-y-6">
@@ -216,30 +220,32 @@ function AdminDashboard() {
           <p className="mt-1 text-sm text-slate-500">{t('dash.subtitle')}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/enroll"><Button icon={<UserPlus className="h-4 w-4" />}>{t('dash.quick.enroll')}</Button></Link>
-          <Link to="/attendance"><Button variant="secondary" icon={<ClipboardCheck className="h-4 w-4" />}>{t('dash.quick.attendance')}</Button></Link>
-          <Link to="/fees?action=pay"><Button variant="secondary" icon={<Wallet className="h-4 w-4" />}>{t('dash.quick.payment')}</Button></Link>
-          <Link to="/fees?action=generate"><Button variant="secondary" icon={<FileText className="h-4 w-4" />}>{t('dash.quick.invoices')}</Button></Link>
+          {can('students.write') && <Link to="/enroll"><Button icon={<UserPlus className="h-4 w-4" />}>{t('dash.quick.enroll')}</Button></Link>}
+          {can('attendance.write') && <Link to="/attendance"><Button variant="secondary" icon={<ClipboardCheck className="h-4 w-4" />}>{t('dash.quick.attendance')}</Button></Link>}
+          {can('fees.write') && <Link to="/fees?action=pay"><Button variant="secondary" icon={<Wallet className="h-4 w-4" />}>{t('dash.quick.payment')}</Button></Link>}
+          {can('fees.write') && <Link to="/fees?action=generate"><Button variant="secondary" icon={<FileText className="h-4 w-4" />}>{t('dash.quick.invoices')}</Button></Link>}
         </div>
       </div>
 
 
+      {nothing && <Card><div className="flex items-center gap-3 text-sm text-slate-600"><Info className="h-5 w-5 text-blue-600" /> {t('perm.nothing')}</div></Card>}
+
       {/* KPI row */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi
+        {students && <Kpi
           to="/students"
           icon={GraduationCap}
           tone="burgundy"
           label={t('dash.kpi.students')}
-          value={data.students.active}
+          value={students.active}
           hint={
             <span className="flex flex-wrap gap-x-3">
-              <span>{t('dash.kpi.studentsHint', { n: data.students.new_this_month })}</span>
-              <span>♂ {data.students.boys} · ♀ {data.students.girls}</span>
+              <span>{t('dash.kpi.studentsHint', { n: students.new_this_month })}</span>
+              <span>♂ {students.boys} · ♀ {students.girls}</span>
             </span>
           }
-        />
-        <Kpi
+        />}
+        {a && <Kpi
           to="/attendance"
           icon={CalendarCheck}
           tone="green"
@@ -253,8 +259,8 @@ function AdminDashboard() {
                 ? t('dash.kpi.attendanceHint', { marked: a.marked, expected: a.expected, classes: `${a.classesMarked}/${a.classesTotal}` })
                 : t('dash.notMarked')
           }
-        />
-        <Kpi
+        />}
+        {f && <Kpi
           to="/fees"
           icon={Wallet}
           tone="amber"
@@ -266,28 +272,28 @@ function AdminDashboard() {
               {t('dash.kpi.feesHint', { expected: money(f.expected, cur) })} · <strong className="text-charcoal-800">{f.rate ?? 0}%</strong>
             </span>
           }
-        />
-        <Kpi
+        />}
+        {teachers && <Kpi
           to="/staff"
           icon={UsersRound}
           tone="blue"
           label={t('dash.kpi.teachers')}
-          value={data.teachers.active}
-          hint={t('dash.kpi.teachersHint', { n: data.teachers.assigned })}
-        />
+          value={teachers.active}
+          hint={t('dash.kpi.teachersHint', { n: teachers.assigned })}
+        />}
       </div>
 
-      {/* Today's attendance + fees snapshot */}
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card
-          className="xl:col-span-2"
+      {/* Today's attendance + fees snapshot (a lone card takes the full width) */}
+      <div className={`grid gap-4 ${attendance && f ? 'xl:grid-cols-3' : ''}`}>
+        {attendance && a && <Card
+          className={f ? 'xl:col-span-2' : ''}
           title={t('dash.classesToday')}
           subtitle={`${a.marked}/${a.expected}`}
-          actions={<Link to="/attendance" className="text-xs font-semibold text-burgundy-800 hover:underline">{t('dash.quick.attendance')} →</Link>}
+          actions={<Link to="/attendance" className="text-xs font-semibold text-burgundy-800 hover:underline">{t(can('attendance.write') ? 'dash.quick.attendance' : 'common.view')} →</Link>}
         >
           <AttendanceBreakdown s={a} />
           <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {data.attendance.classes.map((c) => {
+            {attendance.classes.map((c) => {
               const done = c.students > 0 && c.marked >= c.students
               const pct = c.students ? Math.round((c.marked / c.students) * 100) : 0
               return (
@@ -306,18 +312,20 @@ function AdminDashboard() {
               )
             })}
           </div>
-        </Card>
+        </Card>}
 
-        <Card title={`${t('nav.fees')} · ${periodLabel(f.period, lang)}`} actions={<Link to="/fees" className="text-xs font-semibold text-burgundy-800 hover:underline">{t('common.view')} →</Link>}>
+        {f && <Card title={`${t('nav.fees')} · ${periodLabel(f.period, lang)}`} actions={<Link to="/fees" className="text-xs font-semibold text-burgundy-800 hover:underline">{t('common.view')} →</Link>}>
           <dl className="space-y-3 text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">{t('dash.expected')}</dt><dd className="tabular font-semibold">{money(f.expected, cur)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">{t('dash.collected')}</dt><dd className="tabular font-semibold text-sage-700">{money(f.collected, cur)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">{t('dash.outstanding')}</dt><dd className="tabular font-semibold text-burgundy-700">{money(f.outstanding, cur)}</dd></div>
-            <div className="flex justify-between border-t border-slate-100 pt-3"><dt className="text-slate-500">{t('dash.expensesMonth')}</dt><dd className="tabular font-semibold">{money(data.profit.expenses, cur)}</dd></div>
+            {profit && <>
+            <div className="flex justify-between border-t border-slate-100 pt-3"><dt className="text-slate-500">{t('dash.expensesMonth')}</dt><dd className="tabular font-semibold">{money(profit.expenses, cur)}</dd></div>
             <div className="flex justify-between">
               <dt className="font-semibold text-charcoal-900">{t('dash.netMonth')}</dt>
-              <dd className={`tabular font-heading font-bold ${data.profit.net < 0 ? 'text-red-600' : 'text-sage-700'}`}>{money(data.profit.net, cur)}</dd>
+              <dd className={`tabular font-heading font-bold ${profit.net < 0 ? 'text-red-600' : 'text-sage-700'}`}>{money(profit.net, cur)}</dd>
             </div>
+            </>}
           </dl>
           <div className="mt-4 rounded-xl border border-red-100 bg-red-50/60 p-3.5">
             <div className="flex items-center justify-between text-xs font-semibold text-red-700">
@@ -350,15 +358,15 @@ function AdminDashboard() {
               )}
             </ul>
           </div>
-        </Card>
+        </Card>}
       </div>
 
       {/* Charts */}
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card title={t('dash.chart.attendance')} subtitle={t('dash.chart.attendanceSub')}>
+      <div className={`grid gap-4 ${attendance && f ? 'xl:grid-cols-2' : ''}`}>
+        {attendance && <Card title={t('dash.chart.attendance')} subtitle={t('dash.chart.attendanceSub')}>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data.attendance.trend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+              <AreaChart data={attendance.trend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="attFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={SERIES.s3} stopOpacity={0.22} />
@@ -376,9 +384,9 @@ function AdminDashboard() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </Card>
+        </Card>}
 
-        <Card title={t('dash.chart.fees')} subtitle={t('dash.chart.feesSub')}>
+        {f && <Card title={t('dash.chart.fees')} subtitle={t('dash.chart.feesSub')}>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={feeMonths} margin={{ top: 8, right: 8, left: -6, bottom: 0 }} barGap={2} barCategoryGap="24%">
@@ -392,13 +400,13 @@ function AdminDashboard() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </Card>
+        </Card>}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card title={t('dash.chart.classes')}>
+      <div className={`grid gap-4 ${students && recentPayments ? (activity ? 'xl:grid-cols-3' : 'xl:grid-cols-2') : ''}`}>
+        {students && <Card title={t('dash.chart.classes')}>
           <ul className="space-y-3.5">
-            {data.students.byClass.map((c) => (
+            {students.byClass.map((c) => (
               <li key={c.id}>
                 <div className="mb-1 flex justify-between text-xs">
                   <span className="font-semibold text-charcoal-800">{c.name}</span>
@@ -413,12 +421,12 @@ function AdminDashboard() {
               </li>
             ))}
           </ul>
-        </Card>
+        </Card>}
 
-        <Card title={t('dash.recentPayments')} padded={false} actions={<Link to="/fees" className="text-xs font-semibold text-burgundy-800 hover:underline">{t('common.view')} →</Link>}>
-          {data.recentPayments.length ? (
+        {recentPayments && <Card title={t('dash.recentPayments')} padded={false} actions={<Link to="/fees" className="text-xs font-semibold text-burgundy-800 hover:underline">{t('common.view')} →</Link>}>
+          {recentPayments.length ? (
             <ul className="divide-y divide-slate-100">
-              {data.recentPayments.map((p) => (
+              {recentPayments.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 px-5 py-3">
                   <Avatar name={p.student_name} size="sm" tone="sage" />
                   <div className="min-w-0 flex-1">
@@ -436,11 +444,11 @@ function AdminDashboard() {
           ) : (
             <div className="p-5 text-sm text-slate-500">{t('common.none')}</div>
           )}
-        </Card>
+        </Card>}
 
-        <Card title={t('dash.activity')} padded={false}>
+        {activity && <Card title={t('dash.activity')} padded={false}>
           <ul className="divide-y divide-slate-100">
-            {data.activity.map((a2) => (
+            {activity.map((a2) => (
               <li key={a2.id} className="px-5 py-3">
                 <div className="text-sm text-charcoal-800">{a2.summary}</div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
@@ -449,7 +457,7 @@ function AdminDashboard() {
               </li>
             ))}
           </ul>
-        </Card>
+        </Card>}
       </div>
     </div>
   )
@@ -470,6 +478,7 @@ function TeacherDashboard() {
   const { user, can } = useAuth()
   const hifdh = can('hifdh.read')
   const schedule = can('schedule.read')
+  const attendance = can('attendance.read')
   const { data, error, loading, reload } = useApi<TeacherSummary>('/dashboard/teacher')
   const hour = new Date().getHours()
 
@@ -503,11 +512,11 @@ function TeacherDashboard() {
                     <h3 className="font-heading text-lg font-semibold text-charcoal-900">{c.name}</h3>
                     <p className="text-xs text-slate-500">{c.level}</p>
                   </div>
-                  {done ? (
+                  {attendance && (done ? (
                     <Badge tone="green" icon={<CheckCircle2 className="h-3 w-3" />}>{t('dash.teacher.done')}</Badge>
                   ) : (
                     <Badge tone="amber" icon={<Clock3 className="h-3 w-3" />}>{t('dash.teacher.pending')}</Badge>
-                  )}
+                  ))}
                 </div>
                 <div className="mt-4 flex items-center gap-2 text-sm text-slate-600">
                   <Users className="h-4 w-4 text-slate-400" /> {c.students} {t('classes.students')}
@@ -538,7 +547,7 @@ function TeacherDashboard() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      {attendance && <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title={t('dash.chart.attendance')}>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
@@ -557,7 +566,7 @@ function TeacherDashboard() {
             <ul className="divide-y divide-slate-100">
               {data.frequentAbsence.map((s) => (
                 <li key={s.id}>
-                  <Link to={`/students/${s.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-cream-50">
+                  <Link to={can('students.read') ? `/students/${s.id}` : '/attendance'} className="flex items-center gap-3 px-5 py-3 hover:bg-cream-50">
                     <Avatar name={s.full_name} size="sm" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-charcoal-900">{s.full_name}</div>
@@ -572,12 +581,14 @@ function TeacherDashboard() {
             <div className="p-5 text-sm text-slate-500">{t('common.none')}</div>
           )}
         </Card>
-      </div>
+      </div>}
     </div>
   )
 }
 
 export default function Dashboard() {
-  const { can } = useAuth()
-  return can('dashboard.executive') ? <AdminDashboard /> : <TeacherDashboard />
+  const { user } = useAuth()
+  // Remounts when the open areas change, so closed figures leave the screen at once.
+  const key = user?.permissions.join()
+  return user?.role === 'teacher' ? <TeacherDashboard key={key} /> : <SchoolDashboard key={key} />
 }

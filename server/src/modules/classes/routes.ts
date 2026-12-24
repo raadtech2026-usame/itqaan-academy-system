@@ -8,6 +8,7 @@ import { money, optionalText, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { classScope } from '../auth/scope.js'
 import { can } from '../auth/permissions.js'
+import type { Permission } from '../../../../shared/constants.js'
 
 export const classesRouter = Router()
 classesRouter.use(requireAuth)
@@ -45,7 +46,10 @@ classesRouter.get('/', requirePermission('classes.read'), async (req, res) => {
       ORDER BY c.sort_order, c.name`,
     [scope, todayISO(), includeInactive],
   )
-  res.json(rows)
+  // Everyone gets the class list for filters; figures from a closed area stay out of it.
+  const attendance = can(req.user!, 'attendance.read')
+  const tuition = ['students.write', 'fees.read', 'classes.write'].some((p) => can(req.user!, p as Permission))
+  res.json(rows.map((r) => ({ ...r, marked_today: attendance ? r.marked_today : 0, default_tuition: tuition ? r.default_tuition : null })))
 })
 
 async function saveTeachers(c: Parameters<Parameters<typeof tx>[0]>[0], classId: number, teacherIds: number[]) {

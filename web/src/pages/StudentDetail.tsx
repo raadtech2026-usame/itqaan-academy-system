@@ -55,7 +55,7 @@ interface Detail {
   consent_media: boolean
   signed_by: string | null
   signed_on: string | null
-  attendance: { total: number; present: number; absent: number; late: number; excused: number }
+  attendance: { total: number; present: number; absent: number; late: number; excused: number } | null
   recentAttendance: { attendance_date: string; status: string; note: string | null }[]
   feePlan?: Parameters<typeof feePlanFromServer>[0] | null
   invoices?: { id: number; invoice_no: string; period: string; issue_date: string; due_date: string | null; total: number; amount_paid: number; balance: number; status: string }[]
@@ -87,7 +87,7 @@ export default function StudentDetail() {
   if (loading || !s) return <Spinner />
 
   const att = s.attendance
-  const rate = att.total ? Math.round(((att.present + att.late) / att.total) * 1000) / 10 : null
+  const rate = att?.total ? Math.round(((att.present + att.late) / att.total) * 1000) / 10 : null
   const age = ageFrom(s.date_of_birth)
   const statusTone = { active: 'green', inactive: 'gray', graduated: 'blue', withdrawn: 'red' } as const
 
@@ -327,7 +327,7 @@ export default function StudentDetail() {
             </Card>
           )}
 
-          <Card title={<span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4 text-burgundy-700" />{t('students.attendance90')}</span>}>
+          {att && <Card title={<span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4 text-burgundy-700" />{t('students.attendance90')}</span>}>
             <div className="flex items-end justify-between">
               <div className="tabular font-heading text-3xl font-bold text-charcoal-900">{rate === null ? '—' : `${rate}%`}</div>
               <div className="text-xs text-slate-500">{att.total} {t('reports.days').toLowerCase()}</div>
@@ -362,7 +362,7 @@ export default function StudentDetail() {
                 </div>
               </div>
             )}
-          </Card>
+          </Card>}
         </div>
       </div>
 

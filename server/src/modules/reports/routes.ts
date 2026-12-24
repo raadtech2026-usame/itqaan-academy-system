@@ -89,7 +89,8 @@ const pct = (num: number, den: number) => (den ? Math.round((num / den) * 1000) 
  * School-wide overview for a date range: enrollment, attendance, finance, staff.
  * Admin / finance only (contains financial data).
  */
-reportsRouter.get('/overview', requirePermission('reports.read', 'fees.read'), async (req, res) => {
+/** Whole-school summary: it mixes students, attendance and money, so it needs all of those areas. */
+reportsRouter.get('/overview', requirePermission('reports.read', 'fees.read', 'expenses.read', 'students.read', 'attendance.read'), async (req, res) => {
   const { from, to, classId } = parseRange(req.query)
   const cls = classId ?? null
   const today = todayISO()
@@ -275,7 +276,7 @@ reportsRouter.get('/overview', requirePermission('reports.read', 'fees.read'), a
     },
     // Profit & loss is school-wide (expenses are not tied to a class).
     profit: await profitSummary(from, to, pool),
-    staff,
+    staff: can(req.user!, 'staff.manage') ? staff : [],
   })
 })
 

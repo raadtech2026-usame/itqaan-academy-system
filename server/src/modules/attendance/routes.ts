@@ -8,7 +8,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import { assertClassAccess, classScope } from '../auth/scope.js'
-import { seesAllClasses } from '../auth/permissions.js'
+import { can, seesAllClasses } from '../auth/permissions.js'
 import { getSetting } from '../settings/service.js'
 
 export const attendanceRouter = Router()
@@ -37,7 +37,7 @@ attendanceRouter.get('/sheet', async (req, res) => {
   const { workingDays } = await getSetting('school')
   const today = todayISO()
   const age = diffDays(today, date)
-  const editable = date <= today && (seesAllClasses(req.user!) || age <= teacherAttendanceEditDays)
+  const editable = can(req.user!, 'attendance.write') && date <= today && (seesAllClasses(req.user!) || age <= teacherAttendanceEditDays)
   res.json({
     class: cls,
     date,

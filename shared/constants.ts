@@ -38,14 +38,11 @@ export type EnrollmentFieldType = (typeof ENROLLMENT_FIELD_TYPES)[number]
  * New modules add their own permission strings here.
  */
 export const PERMISSIONS = [
-  'dashboard.executive',
   'dashboard.teacher',
   'students.read',
-  'students.read.financial',
   'students.write',
   'classes.read',
   'classes.write',
-  'users.manage',
   'attendance.read',
   'attendance.write',
   'fees.read',
@@ -63,11 +60,13 @@ export const PERMISSIONS = [
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
-/** What a teacher may do when the admin has not ticked anything special for them. */
+/** Every signed-in user: their own home page, and class names (almost every page has a class filter). */
+export const BASE_PERMISSIONS: readonly Permission[] = ['dashboard.teacher', 'classes.read']
+
+/** What a teacher may do when the admin has not chosen anything special for them. */
 export const TEACHER_DEFAULT_PERMISSIONS: readonly Permission[] = [
-  'dashboard.teacher',
+  ...BASE_PERMISSIONS,
   'students.read',
-  'classes.read',
   'attendance.read',
   'attendance.write',
   'schedule.read',
@@ -76,50 +75,92 @@ export const TEACHER_DEFAULT_PERMISSIONS: readonly Permission[] = [
   'hifdh.write',
 ]
 
-/**
- * The pages an admin can open or close for a teacher or manager: a "view" permission and, where it
- * exists, an "edit" one. Edit always brings view with it.
- */
-export const PERMISSION_GROUPS: readonly { key: string; read: Permission; write?: Permission }[] = [
-  { key: 'dashboard', read: 'dashboard.executive' },
-  { key: 'students', read: 'students.read', write: 'students.write' },
-  { key: 'attendance', read: 'attendance.read', write: 'attendance.write' },
-  { key: 'hifdh', read: 'hifdh.read', write: 'hifdh.write' },
-  { key: 'schedule', read: 'schedule.read', write: 'schedule.write' },
-  { key: 'classes', read: 'classes.read', write: 'classes.write' },
-  { key: 'fees', read: 'fees.read', write: 'fees.write' },
-  { key: 'expenses', read: 'expenses.read', write: 'expenses.write' },
-  { key: 'reports', read: 'reports.read' },
-  { key: 'staff', read: 'staff.manage' },
-  { key: 'settings', read: 'settings.manage' },
-  { key: 'website', read: 'website.manage' },
-]
-
-/** Permissions that can be ticked for a user (everything in PERMISSION_GROUPS). */
-export const GRANTABLE_PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) => (g.write ? [g.read, g.write] : [g.read]))
-
-export const MANAGER_PRESETS = ['operations', 'finance', 'registration'] as const
-export type ManagerPreset = (typeof MANAGER_PRESETS)[number]
-
-/** Ready-made sets for a new manager; the admin can still tick or untick anything. */
-export const MANAGER_PRESET_PERMISSIONS: Record<ManagerPreset, readonly Permission[]> = {
-  operations: [
-    'students.read', 'students.write', 'attendance.read', 'attendance.write', 'hifdh.read', 'schedule.read', 'schedule.write',
-    'classes.read', 'classes.write', 'reports.read',
-  ],
-  finance: ['dashboard.executive', 'students.read', 'classes.read', 'fees.read', 'fees.write', 'expenses.read', 'expenses.write', 'reports.read'],
-  registration: ['students.read', 'students.write', 'classes.read'],
+export const ACCESS_LEVELS = ['cashier', 'view', 'full'] as const
+export type AccessLevel = (typeof ACCESS_LEVELS)[number]
+export type AccessSection = 'academics' | 'finance' | 'admin'
+export interface AccessArea {
+  key: string
+  section: AccessSection
+  /** From least to most access. A person has exactly one of these, or none. */
+  levels: readonly { key: AccessLevel; grants: readonly Permission[] }[]
 }
 
 /**
- * Cleans a ticked list: only grantable permissions, edit brings view with it, and every signed-in user
- * keeps the basic dashboard.
+ * What the admin chooses on the Staff page: one level per area. The fine-grained permissions above are what
+ * the server checks; nobody ticks them one by one. Rules that keep this honest:
+ *  - every level opens something the person can see (no choice without an effect);
+ *  - an area brings its own reports and its own cards on the home page (no separate "reports" or
+ *    "dashboard" switch that could show data from an area that is closed);
+ *  - a permission belongs to one area only.
+ */
+export const ACCESS_AREAS: readonly AccessArea[] = [
+  { key: 'students', section: 'academics', levels: [
+    { key: 'view', grants: ['students.read'] },
+    { key: 'full', grants: ['students.read', 'students.write'] },
+  ] },
+  { key: 'attendance', section: 'academics', levels: [
+    { key: 'view', grants: ['attendance.read'] },
+    { key: 'full', grants: ['attendance.read', 'attendance.write'] },
+  ] },
+  { key: 'hifdh', section: 'academics', levels: [
+    { key: 'view', grants: ['hifdh.read'] },
+    { key: 'full', grants: ['hifdh.read', 'hifdh.write'] },
+  ] },
+  { key: 'schedule', section: 'academics', levels: [
+    { key: 'view', grants: ['schedule.read'] },
+    { key: 'full', grants: ['schedule.read', 'schedule.write'] },
+  ] },
+  { key: 'classes', section: 'academics', levels: [{ key: 'full', grants: ['classes.write'] }] },
+  { key: 'finance', section: 'finance', levels: [
+    // Takes money and makes invoices; never sees expenses, salaries, profit or the financial reports.
+    { key: 'cashier', grants: ['fees.read', 'fees.write'] },
+    { key: 'view', grants: ['fees.read', 'expenses.read', 'reports.read'] },
+    { key: 'full', grants: ['fees.read', 'fees.write', 'expenses.read', 'expenses.write', 'reports.read'] },
+  ] },
+  { key: 'staff', section: 'admin', levels: [{ key: 'full', grants: ['staff.manage'] }] },
+  { key: 'settings', section: 'admin', levels: [{ key: 'full', grants: ['settings.manage'] }] },
+  { key: 'website', section: 'admin', levels: [{ key: 'full', grants: ['website.manage'] }] },
+]
+
+/** The highest level of an area fully covered by a permission list (null = closed). */
+export function areaLevel(perms: readonly string[], area: AccessArea): AccessLevel | null {
+  // 'reports.read' comes with the area, so lists saved before that rule still match their level.
+  const fits = area.levels.filter((l) => l.grants.every((g) => g === 'reports.read' || perms.includes(g)))
+  return fits.length ? fits[fits.length - 1].key : null
+}
+
+/** Puts one area at a level (null = closed) and leaves the others alone. */
+export function setAreaLevel(perms: readonly string[], area: AccessArea, level: AccessLevel | null): Permission[] {
+  const own = new Set<string>(area.levels.flatMap((l) => l.grants))
+  const grants = area.levels.find((l) => l.key === level)?.grants ?? []
+  return normalizePermissions([...perms.filter((p) => !own.has(p)), ...grants])
+}
+
+/**
+ * Cleans a stored or submitted list down to whole levels, plus what everyone has. Anything that does not add
+ * up to a level is dropped, never rounded up.
  */
 export function normalizePermissions(list: readonly string[]): Permission[] {
-  const set = new Set<string>(['dashboard.teacher'])
-  for (const p of list) if ((GRANTABLE_PERMISSIONS as readonly string[]).includes(p)) set.add(p)
-  for (const g of PERMISSION_GROUPS) if (g.write && set.has(g.write)) set.add(g.read)
+  const set = new Set<string>(BASE_PERMISSIONS)
+  for (const area of ACCESS_AREAS) {
+    const level = areaLevel(list, area)
+    for (const g of area.levels.find((l) => l.key === level)?.grants ?? []) set.add(g)
+  }
   return PERMISSIONS.filter((p) => set.has(p))
+}
+
+export const MANAGER_PRESETS = ['operations', 'finance', 'cashier', 'registration'] as const
+export type ManagerPreset = (typeof MANAGER_PRESETS)[number]
+
+/** Ready-made jobs for a new manager; the admin can still change any area. */
+const PRESET_LEVELS: Record<ManagerPreset, Record<string, AccessLevel>> = {
+  operations: { students: 'full', attendance: 'full', hifdh: 'view', schedule: 'full', classes: 'full' },
+  finance: { students: 'view', finance: 'full' },
+  cashier: { students: 'view', finance: 'cashier' },
+  registration: { students: 'full' },
+}
+export function presetPermissions(preset: ManagerPreset): Permission[] {
+  return ACCESS_AREAS.reduce<Permission[]>((p, a) => setAreaLevel(p, a, PRESET_LEVELS[preset][a.key] ?? null), [])
 }
 
 /** The permissions a user actually has. '*' = everything (admin). */

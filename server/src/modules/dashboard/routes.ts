@@ -3,7 +3,9 @@ import { many, one, pool } from '../../db.js'
 import { profitSummary } from '../expenses/service.js'
 import { addDays, shiftMonth, todayISO, weekday } from '../../lib/dates.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
+import { can, seesAllClasses } from '../auth/permissions.js'
 import { classScope } from '../auth/scope.js'
+import { forbidden } from '../../lib/errors.js'
 import { getSetting } from '../settings/service.js'
 
 export const dashboardRouter = Router()
@@ -39,7 +41,19 @@ async function attendanceTrend(days: string[], scope: number[] | null) {
   })
 }
 
-dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async (_req, res) => {
+/** School home for administrators and managers. */
+dashboardRouter.get('/summary', async (req, res) => {
+  const user = req.user!
+  if (!seesAllClasses(user)) throw forbidden()
+  // Each part belongs to an area; a closed area is not queried and comes back as null.
+  const show = {
+    students: can(user, 'students.read'),
+    attendance: can(user, 'attendance.read'),
+    fees: can(user, 'fees.read'),
+    profit: can(user, 'expenses.read'),
+    staff: can(user, 'staff.manage'),
+    activity: user.role === 'admin',
+  }
   const today = todayISO()
   const period = today.slice(0, 7)
   const monthStart = `${period}-01`
@@ -49,7 +63,7 @@ dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async 
 
   const [students, byClass, attToday, classesToday, trend, feesNow, feeMonths, components, overdue, teachers, recentPayments, activity] =
     await Promise.all([
-      one(
+      show.students && one(
         `SELECT count(*) FILTER (WHERE status = 'active')::int AS active,
                 count(*) FILTER (WHERE status = 'active' AND gender = 'male')::int AS boys,
                 count(*) FILTER (WHERE status = 'active' AND gender = 'female')::int AS girls,
@@ -57,12 +71,12 @@ dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async 
            FROM students`,
         [monthStart],
       ),
-      many(
+      show.students && many(
         `SELECT c.id, c.name, c.capacity, count(s.id)::int AS students
            FROM classes c LEFT JOIN students s ON s.class_id = c.id AND s.status = 'active'
           WHERE c.is_active GROUP BY c.id ORDER BY c.sort_order, c.name`,
       ),
-      one(
+      show.attendance && one(
         `SELECT count(*)::int AS marked,
                 count(*) FILTER (WHERE a.status = 'present')::int AS present,
                 count(*) FILTER (WHERE a.status = 'late')::int AS late,
@@ -72,7 +86,7 @@ dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async 
           WHERE a.attendance_date = $1`,
         [today],
       ),
-      many(
+      show.attendance && many(
         `SELECT c.id, c.name, count(s.id)::int AS students, count(a.id)::int AS marked,
                 COALESCE((SELECT string_agg(u.full_name, ', ') FROM class_teachers ct JOIN users u ON u.id = ct.teacher_id
                            WHERE ct.class_id = c.id), '') AS teachers
@@ -82,78 +96,84 @@ dashboardRouter.get('/summary', requirePermission('dashboard.executive'), async 
           WHERE c.is_active GROUP BY c.id ORDER BY c.sort_order, c.name`,
         [today],
       ),
-      attendanceTrend(days, null),
-      one(
+      show.attendance && attendanceTrend(days, null),
+      show.fees && one(
         `SELECT COALESCE(sum(total),0) AS expected, COALESCE(sum(amount_paid),0) AS collected, count(*)::int AS invoices,
                 count(*) FILTER (WHERE status = 'paid')::int AS paid
            FROM invoices WHERE period = $1 AND status <> 'void'`,
         [period],
       ),
-      many(
+      show.fees && many(
         `SELECT period, COALESCE(sum(total),0) AS expected, COALESCE(sum(amount_paid),0) AS collected
            FROM invoices WHERE period = ANY($1::text[]) AND status <> 'void' GROUP BY period`,
         [months],
       ),
-      many(
+      show.fees && many(
         `SELECT ii.item_type, COALESCE(sum(ii.amount),0) AS amount
            FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
           WHERE i.period = $1 AND i.status <> 'void' GROUP BY ii.item_type`,
         [period],
       ),
-      one(
+      show.fees && one(
         `SELECT count(*)::int AS invoices, COALESCE(sum(total - amount_paid),0) AS amount,
                 count(DISTINCT student_id)::int AS students
            FROM invoices WHERE status IN ('unpaid','partial') AND due_date < $1`,
         [today],
       ),
-      one(
+      show.staff && one(
         `SELECT count(*) FILTER (WHERE role = 'teacher' AND is_active)::int AS active,
                 count(*) FILTER (WHERE role = 'teacher' AND is_active AND id IN (SELECT teacher_id FROM class_teachers))::int AS assigned,
                 count(*) FILTER (WHERE role = 'teacher' AND is_active AND last_login_at >= now() - interval '7 days')::int AS active_week
            FROM users`,
       ),
-      many(
+      show.fees && many(
         `SELECT p.id, p.receipt_no, p.amount, p.method, p.paid_on, s.full_name AS student_name, s.id AS student_id
            FROM payments p JOIN students s ON s.id = p.student_id ORDER BY p.paid_on DESC, p.id DESC LIMIT 6`,
       ),
-      many(
+      show.activity && many(
         `SELECT l.id, l.action, l.summary, l.created_at, u.full_name AS user_name
            FROM activity_log l LEFT JOIN users u ON u.id = l.user_id
           WHERE l.action <> 'auth.login' ORDER BY l.created_at DESC LIMIT 8`,
       ),
     ])
 
-  const totalActiveInClasses = classesToday.reduce((s, c) => s + c.students, 0)
+  const inClasses = classesToday ? classesToday.reduce((s, c) => s + c.students, 0) : 0
   res.json({
     today,
     period,
     isWorkingDay: workingDays.includes(weekday(today)),
-    students: { ...students, byClass },
-    attendance: {
-      today: {
-        ...attToday,
-        expected: totalActiveInClasses,
-        rate: attToday.marked ? Math.round(((attToday.present + attToday.late) / attToday.marked) * 1000) / 10 : null,
-        classesMarked: classesToday.filter((c) => c.students > 0 && c.marked >= c.students).length,
-        classesTotal: classesToday.filter((c) => c.students > 0).length,
-      },
-      classes: classesToday,
-      trend,
-    },
-    fees: {
-      period,
-      ...feesNow,
-      outstanding: feesNow.expected - feesNow.collected,
-      rate: feesNow.expected ? Math.round((feesNow.collected / feesNow.expected) * 1000) / 10 : null,
-      months: months.map((m) => ({ period: m, expected: 0, collected: 0, ...feeMonths.find((r) => r.period === m) })),
-      components,
-      overdue,
-    },
+    students: students && byClass ? { ...students, byClass } : null,
+    attendance:
+      attToday && classesToday && trend
+        ? {
+            today: {
+              ...attToday,
+              expected: inClasses,
+              rate: attToday.marked ? Math.round(((attToday.present + attToday.late) / attToday.marked) * 1000) / 10 : null,
+              classesMarked: classesToday.filter((c) => c.students > 0 && c.marked >= c.students).length,
+              classesTotal: classesToday.filter((c) => c.students > 0).length,
+            },
+            classes: classesToday,
+            trend,
+          }
+        : null,
+    fees:
+      feesNow && feeMonths && components && overdue
+        ? {
+            period,
+            ...feesNow,
+            outstanding: feesNow.expected - feesNow.collected,
+            rate: feesNow.expected ? Math.round((feesNow.collected / feesNow.expected) * 1000) / 10 : null,
+            months: months.map((m) => ({ period: m, expected: 0, collected: 0, ...feeMonths.find((r) => r.period === m) })),
+            components,
+            overdue,
+          }
+        : null,
     // This month's cash profit: payments received − expenses (incl. salaries).
-    profit: await profitSummary(monthStart, today, pool),
-    teachers,
-    recentPayments,
-    activity,
+    profit: show.profit ? await profitSummary(monthStart, today, pool) : null,
+    teachers: teachers || null,
+    recentPayments: recentPayments || null,
+    activity: activity || null,
   })
 })
 
@@ -175,8 +195,10 @@ dashboardRouter.get('/teacher', requirePermission('dashboard.teacher'), async (r
       GROUP BY c.id ORDER BY c.sort_order, c.name`,
     [scope, today],
   )
-  const trend = await attendanceTrend(recentSchoolDays(today, workingDays, 10), scope)
-  const frequentAbsence = await many(
+  const attendance = can(req.user!, 'attendance.read')
+  if (!attendance) for (const c of classes) Object.assign(c, { marked: 0, present: 0, absent: 0, late: 0, excused: 0 })
+  const trend = !attendance ? [] : await attendanceTrend(recentSchoolDays(today, workingDays, 10), scope)
+  const frequentAbsence = !attendance ? [] : await many(
     `SELECT s.id, s.full_name, c.name AS class_name, count(*)::int AS absences
        FROM attendance_records a JOIN students s ON s.id = a.student_id JOIN classes c ON c.id = s.class_id
       WHERE a.status = 'absent' AND a.attendance_date >= $2 AND s.status = 'active'

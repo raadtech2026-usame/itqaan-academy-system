@@ -37,7 +37,8 @@ const STATUS_META: { key: Status; icon: LucideIcon; short: string }[] = [
 
 export default function Attendance() {
   const { t } = useT()
-  const { app } = useAuth()
+  const { app, can } = useAuth()
+  const canWrite = can('attendance.write')
   const toast = useToast()
   const [params, setParams] = useSearchParams()
   const classes = useApi<{ id: number; name: string; student_count: number; marked_today: number }[]>('/classes')
@@ -175,7 +176,7 @@ export default function Attendance() {
             <div className="space-y-4">
               {!sheet.data.editable && (
                 <Alert tone="amber" icon={<Lock className="mt-0.5 h-4 w-4 shrink-0" />}>
-                  {t('att.locked', { n: app?.teacherAttendanceEditDays ?? 7 })}
+                  {canWrite ? t('att.locked', { n: app?.teacherAttendanceEditDays ?? 7 }) : t('perm.viewOnly')}
                 </Alert>
               )}
               {!sheet.data.isWorkingDay && <Alert tone="blue">{t('att.notWorking')}</Alert>}

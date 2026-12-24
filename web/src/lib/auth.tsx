@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, setUnauthorizedHandler } from './api'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, setForbiddenHandler, setUnauthorizedHandler } from './api'
 
 export interface User {
   id: number
@@ -34,6 +34,8 @@ interface AuthState {
   logout: () => Promise<void>
   setUser: (u: User) => void
   refreshApp: () => Promise<void>
+  /** Re-reads the account (role, permissions) so a change made by the admin shows without signing in again. */
+  refreshUser: (force?: boolean) => void
   /** A list means "any of these". */
   can: (permission: string | readonly string[]) => boolean
 }
@@ -70,6 +72,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true))
   }, [setUser])
 
+  const signedIn = Boolean(user)
+  const lastCheck = useRef(0)
+  const refreshUser = useCallback(
+    (force = false) => {
+      if (!signedIn || (!force && Date.now() - lastCheck.current < 10_000)) return
+      lastCheck.current = Date.now()
+      api
+        .get<{ user: User }>('/auth/me')
+        // Keep the same object when nothing changed, so open forms are not disturbed.
+        .then((r) => setUserState((u) => (u && JSON.stringify(u) !== JSON.stringify(r.user) ? r.user : u)))
+        .catch(() => {})
+    },
+    [signedIn],
+  )
+  // Check on coming back to the tab, every minute while it is open, and whenever the server says "not allowed".
+  useEffect(() => {
+    if (!signedIn) return
+    const check = () => document.visibilityState === 'visible' && refreshUser()
+    const timer = setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    setForbiddenHandler(() => refreshUser())
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+      setForbiddenHandler(null)
+    }
+  }, [signedIn, refreshUser])
+
   const login = useCallback(
     async (username: string, password: string) => {
       const r = await api.post<{ user: User }>('/auth/login', { username, password })
@@ -91,8 +123,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ user, app, ready, login, logout, setUser, refreshApp, can }),
-    [user, app, ready, login, logout, setUser, refreshApp, can],
+    () => ({ user, app, ready, login, logout, setUser, refreshApp, refreshUser, can }),
+    [user, app, ready, login, logout, setUser, refreshApp, refreshUser, can],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
