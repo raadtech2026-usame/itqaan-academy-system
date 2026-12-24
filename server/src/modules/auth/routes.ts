@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs'
-import { Router } from 'express'
+import { Router, type Request, type Response } from 'express'
 import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
 import { one, query } from '../../db.js'
@@ -7,6 +7,9 @@ import { logActivity } from '../../lib/activity.js'
 import { badRequest, unauthorized } from '../../lib/errors.js'
 import { clearSession, issueSession, requireAuth } from './middleware.js'
 import type { Role } from '../../../../shared/constants.js'
+import { DEFAULT_SCHOOL_CODE, splitLogin } from '../../../../shared/schools.js'
+import { inSchool } from '../../schools/context.js'
+import { getSchool, isKnownSchool } from '../../schools/registry.js'
 import { permissionsFor } from './permissions.js'
 
 export const authRouter = Router()
@@ -20,20 +23,22 @@ export const passwordSchema = z
 export const hashPassword = (p: string) => bcrypt.hash(p, 12)
 
 // A valid bcrypt hash used to keep timing constant when the username doesn't exist.
-const DUMMY_HASH = bcrypt.hashSync('itqaan-timing-equaliser', 12)
+export const DUMMY_HASH = bcrypt.hashSync('itqaan-timing-equaliser', 12)
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  keyGenerator: (req) => `${req.ip}:${String(req.body?.username ?? '').toLowerCase()}`,
+  keyGenerator: (req) => `${req.ip}:${String(req.body?.school ?? '')}:${String(req.body?.username ?? '').toLowerCase()}`,
   message: { error: { code: 'rate_limited', message: 'Too many sign-in attempts. Please wait 15 minutes and try again.' } },
 })
 
 const loginSchema = z.object({
-  username: z.string().trim().min(1).max(50),
+  username: z.string().trim().min(1).max(75),
   password: z.string().min(1).max(128),
+  /** The school this device used last; a school typed after the username wins. */
+  school: z.string().max(20).optional(),
 })
 
 function publicUser(u: { id: number; username: string; full_name: string; role: Role; must_change_password: boolean; phone?: string | null; permissions?: string[] | null }) {
@@ -49,7 +54,14 @@ function publicUser(u: { id: number; username: string; full_name: string; role: 
 }
 
 authRouter.post('/login', loginLimiter, async (req, res) => {
-  const { username, password } = loginSchema.parse(req.body)
+  const d = loginSchema.parse(req.body)
+  const typed = splitLogin(d.username, isKnownSchool)
+  const code = typed.school ?? (d.school && isKnownSchool(d.school) ? d.school : DEFAULT_SCHOOL_CODE)
+  const school = await getSchool(code)
+  await inSchool(school, () => signIn(req, res, typed.username, d.password))
+})
+
+async function signIn(req: Request, res: Response, username: string, password: string) {
   const user = await one(
     `SELECT id, username, full_name, role, phone, password_hash, is_active, token_version, must_change_password, permissions
        FROM users WHERE lower(username) = lower($1)`,
@@ -63,7 +75,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   await logActivity({ userId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, summary: `${user.full_name} signed in` })
   issueSession(req, res, user.id, user.token_version)
   res.json({ user: publicUser(user) })
-})
+}
 
 authRouter.post('/logout', (req, res) => {
   clearSession(req, res)

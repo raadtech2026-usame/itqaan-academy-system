@@ -1,12 +1,12 @@
 import type { Request, RequestHandler, Response } from 'express'
 import jwt from 'jsonwebtoken'
-import { effectivePermissions, type Permission, type Role } from '../../../../shared/constants.js'
+import { type Permission, type Role } from '../../../../shared/constants.js'
 import { config } from '../../config.js'
 import { one } from '../../db.js'
 import { forbidden, unauthorized } from '../../lib/errors.js'
-import { can } from './permissions.js'
-
-export const SESSION_COOKIE = 'itq_session'
+import { currentSchool } from '../../schools/context.js'
+import { can, permissionsOf } from './permissions.js'
+import { readSession, SESSION_COOKIE, type TokenPayload } from './session.js'
 
 export interface SessionUser {
   id: number
@@ -27,13 +27,9 @@ declare global {
   }
 }
 
-interface TokenPayload {
-  sub: string
-  tv: number
-}
-
 export function issueSession(req: Request, res: Response, userId: number, tokenVersion: number) {
-  const token = jwt.sign({ tv: tokenVersion } satisfies Omit<TokenPayload, 'sub'>, config.jwtSecret, {
+  const school = currentSchool()
+  const token = jwt.sign({ tv: tokenVersion, ...(school.isDefault ? {} : { sch: school.code }) } satisfies Omit<TokenPayload, 'sub'>, config.jwtSecret, {
     subject: String(userId),
     expiresIn: `${config.sessionTtlHours}h`,
   })
@@ -58,12 +54,11 @@ export function clearSession(req: Request, res: Response) {
 export const requireAuth: RequestHandler = async (req, _res, next) => {
   const token = req.cookies?.[SESSION_COOKIE]
   if (!token) return next(unauthorized())
-  let payload: TokenPayload
-  try {
-    payload = jwt.verify(token, config.jwtSecret) as TokenPayload
-  } catch {
-    return next(unauthorized('Your session has expired. Please sign in again.'))
-  }
+  const payload = readSession(req)
+  if (!payload) return next(unauthorized('Your session has expired. Please sign in again.'))
+  // User numbers repeat between schools: a session only counts inside the school that issued it.
+  const school = currentSchool()
+  if ((payload.sch ?? null) !== (school.isDefault ? null : school.code)) return next(unauthorized())
   const user = await one<{
     id: number
     username: string
@@ -84,7 +79,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     username: user.username,
     fullName: user.full_name,
     role: user.role,
-    permissions: effectivePermissions(user.role, user.permissions),
+    permissions: permissionsOf(user.role, user.permissions),
     mustChangePassword: user.must_change_password,
   }
   // Until a forced password change is done, only auth endpoints are usable.

@@ -1,3 +1,4 @@
+import { brand, logoUrl } from '../lib/brand'
 import { ArrowLeft, Medal, Pencil, Printer } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -48,9 +49,9 @@ export default function HifdhStudent() {
       <div className="print-area space-y-5">
         {/* Print-only letterhead */}
         <div className="hidden items-center gap-3 border-b border-slate-300 pb-3 print:flex">
-          <img src="/logo.jpg" alt="" className="h-14 w-14 rounded-full object-cover" />
+          <img src={logoUrl()} alt="" className="h-14 w-14 rounded-full object-cover" />
           <div>
-            <div className="font-heading text-lg font-bold">ITQAAN ACADEMY · أكاديمية إتقان</div>
+            <div className="font-heading text-lg font-bold">{[brand.name.toUpperCase(), brand.nameAr].filter(Boolean).join(' · ')}</div>
             <div className="text-sm">{t('hif.card')} · {date(todayISO(), lang)}</div>
           </div>
         </div>

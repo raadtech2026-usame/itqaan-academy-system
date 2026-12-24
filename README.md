@@ -228,3 +228,5 @@ All endpoints are under `/api`. Every request except `GET` needs the header
 | website | `GET/PUT /website` · `GET/POST /website/media` · `DELETE /website/media/:id` (permission `website.manage`) |
 | public | `GET /public/website` · `GET /public/media/:id` (no sign-in, CORS open, for itqaanacademy.com) |
 | settings | `GET /settings/public` · `GET /settings/app` · `GET /settings` · `PUT /settings/:key` · `/settings/enrollment-fields` CRUD |
+
+Serving more than one school: see [docs/SCHOOLS.md](docs/SCHOOLS.md).

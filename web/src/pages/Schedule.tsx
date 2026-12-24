@@ -5,6 +5,7 @@ import { SCHEDULE_KINDS, scheduleProblem, slotMinutes, timeToMinutes, type Sched
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, PageHeader, Spinner, type Tone } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { brand, logoUrl } from '../lib/brand'
 import { useApi } from '../lib/hooks'
 import { useT, type TKey } from '../lib/i18n'
 import { useToast } from '../lib/toast'
@@ -232,8 +233,8 @@ function ClassTimetable({ classId, others }: { classId: string; others: { id: nu
   return (
     <div className="print-area space-y-4">
       <div className="hidden items-center gap-3 border-b border-slate-300 pb-3 print:flex">
-        <img src="/logo.jpg" alt="" className="h-14 w-14 rounded-full object-cover" />
-        <div className="font-heading text-lg font-bold">ITQAAN ACADEMY · {sched.data.class.name} · {t('sch.title')}</div>
+        <img src={logoUrl()} alt="" className="h-14 w-14 rounded-full object-cover" />
+        <div className="font-heading text-lg font-bold">{brand.name.toUpperCase()} · {sched.data.class.name} · {t('sch.title')}</div>
       </div>
 
       <Card title={sched.data.class.name} subtitle={sched.data.class.level ?? undefined} actions={actions} padded={false}>

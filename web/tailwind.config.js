@@ -1,23 +1,20 @@
 /** @type {import('tailwindcss').Config} */
 // Brand palette shared with the public ITQAAN Kids Academy website.
+// The school's own colour and accent (web/src/lib/brand.ts sets them; the defaults are Itqaan's, in index.css).
+const shades = (name, keys) => Object.fromEntries(keys.map((k) => [k, `rgb(var(--${name}-${k}) / <alpha-value>)`]))
+
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        burgundy: {
-          50: '#fcf6f7', 100: '#f8ecf0', 200: '#f1dbe2', 300: '#e4bcc9', 400: '#cf92a6',
-          500: '#b4657f', 600: '#94445e', 700: '#7d334b', 800: '#692d40', 900: '#582838', 950: '#34121d',
-        },
+        burgundy: shades('primary', [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]),
         cream: { 50: '#fdfcf9', 100: '#faf7f0', 200: '#f4ede0', 300: '#ebe1ce', 400: '#ddcdb2' },
         sage: {
           50: '#f4f7f5', 100: '#e5ede8', 200: '#cedece', 300: '#adc8b8', 500: '#16936b',
           600: '#3d6f58', 700: '#325a47', 800: '#2a483a', 900: '#233c31',
         },
-        amberGold: {
-          50: '#fefcf6', 100: '#fef7e8', 200: '#fdeac5', 300: '#fcd896', 400: '#f9be58',
-          500: '#f59e0b', 600: '#d97706', 700: '#b45309', 800: '#92400e',
-        },
+        amberGold: shades('accent', [50, 100, 200, 300, 400, 500, 600, 700, 800]),
         charcoal: { 700: '#334155', 800: '#1e293b', 900: '#0f172a', 950: '#090d16' },
       },
       fontFamily: {

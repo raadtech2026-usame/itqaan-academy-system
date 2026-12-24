@@ -39,6 +39,8 @@ export default function Enroll() {
   const { app, can } = useAuth()
   /** Taking money at the desk needs Fees · Edit; enrolling itself does not. */
   const canTakePayment = can('fees.write')
+  /** A school without the finance part enrolls children with no fees at all. */
+  const billing = app?.modules.includes('finance') ?? true
   const toast = useToast()
   const classes = useApi<ClassRow[]>('/classes')
   const settings = useApi<FeeSettings>('/settings/fee-defaults')
@@ -124,8 +126,8 @@ export default function Enroll() {
       const r = await api.post<EnrollResult>('/students/enroll', {
         student: studentPayload(student),
         feePlan: feePlanPayload(fee),
-        registrationFee: regAmount,
-        invoice: { create: invoiceOn },
+        registrationFee: billing ? regAmount : 0,
+        invoice: { create: billing && invoiceOn },
         payment: canTakePayment && invoiceOn && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
       })
       setDone(r)
@@ -190,7 +192,7 @@ export default function Enroll() {
           <p className="mt-2 text-slate-600">{t('enroll.success', { name: done.student.full_name })}</p>
           <dl className="mx-auto mt-6 max-w-xs space-y-2 rounded-xl bg-cream-50 p-4 text-left text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">{t('students.admissionNo')}</dt><dd className="font-semibold">{done.student.admission_no}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">{t('common.total')}</dt><dd className="tabular font-semibold">{money(done.breakdown.total, currency)}</dd></div>
+            {billing && <div className="flex justify-between"><dt className="text-slate-500">{t('common.total')}</dt><dd className="tabular font-semibold">{money(done.breakdown.total, currency)}</dd></div>}
             {done.invoice && <div className="flex justify-between"><dt className="text-slate-500">{t('fees.invoice')}</dt><dd className="font-semibold">{done.invoice.invoice_no}</dd></div>}
             {done.payment && <div className="flex justify-between"><dt className="text-slate-500">{t('fees.receipt')}</dt><dd className="font-semibold text-sage-700">{done.payment.receipt_no} · {money(done.payment.amount, currency)}</dd></div>}
           </dl>
@@ -217,7 +219,7 @@ export default function Enroll() {
 
       {/* Section index — mirrors the paper form */}
       <nav className="no-print -mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Form sections">
-        {SECTIONS.map((k, i) => (
+        {SECTIONS.slice(0, billing ? undefined : 7).map((k, i) => (
           <a key={k} href={`#s${i + 1}`} className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-burgundy-300 hover:text-burgundy-800">
             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-burgundy-800 text-[10px] text-white">{i + 1}</span>
             {t(k)}
@@ -231,7 +233,7 @@ export default function Enroll() {
         <div className="space-y-5">
           <StudentFormSections value={student} onChange={changeStudent} errors={errors} classes={classes.data ?? []} fields={fields.data ?? []} mode="enroll" />
 
-          <FormSection id="s8" n={8} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
+          {billing && <FormSection id="s8" n={8} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
             <div className="mb-4 rounded-2xl border border-amberGold-200 bg-amberGold-50/50 p-4">
               <div className="mb-3 flex flex-wrap items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amberGold-100 text-amberGold-700"><ClipboardSignature className="h-[18px] w-[18px]" /></span>
@@ -253,10 +255,13 @@ export default function Enroll() {
               currency={currency}
               errors={errors}
             />
-          </FormSection>
+          </FormSection>}
         </div>
 
         <aside className="xl:sticky xl:top-24 xl:self-start">
+          {!billing ? (
+            <Button type="submit" size="lg" loading={busy} className="w-full" icon={<UserPlus className="h-4 w-4" />}>{t('enroll.submit')}</Button>
+          ) : (
           <FeeSummary result={result} error={feeError} currency={currency} cycle={fee.billingCycle}>
             <div className="mt-5 space-y-4 border-t border-slate-100 pt-4">
               {regAmount > 0 && result && (
@@ -296,6 +301,7 @@ export default function Enroll() {
               </Button>
             </div>
           </FeeSummary>
+          )}
         </aside>
       </div>
     </form>

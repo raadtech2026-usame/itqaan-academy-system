@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import * as autoTableModule from 'jspdf-autotable'
 import type { RowInput, UserOptions } from 'jspdf-autotable'
 import { api } from './api'
+import { accentRgb, brand, logoUrl, primaryDarkRgb, primaryRgb } from './brand'
 import type { AppSettings } from './auth'
 import { date as fmtDate, money } from './format'
 import type { TKey } from './i18n'
@@ -20,9 +21,6 @@ if (typeof autoTable !== 'function') throw new Error('PDF table plugin failed to
 type T = (key: TKey, vars?: Record<string, string | number>) => string
 type RGB = [number, number, number]
 
-const BURGUNDY: RGB = [105, 45, 64]
-const BURGUNDY_DARK: RGB = [52, 18, 29]
-const AMBER: RGB = [217, 119, 6]
 const INK: RGB = [30, 41, 59]
 const MUTED: RGB = [100, 116, 139]
 const LINE: RGB = [226, 232, 240]
@@ -42,13 +40,14 @@ export function clean(v: unknown): string {
     .replace(/[^\x09\x0a\x0d\x20-\x7e\xa0-\xff]/g, '')
 }
 
-let logoCache: string | null = null
+let logoCache: { url: string; data: string } | null = null
 async function logo(): Promise<string | null> {
-  if (logoCache) return logoCache
+  const url = logoUrl()
+  if (logoCache?.url === url) return logoCache.data
   try {
     // The source logo is 2560px; embed a 240px copy so PDFs stay small (~30 KB instead of ~400 KB).
     const img = new Image()
-    img.src = '/logo.jpg'
+    img.src = url
     await img.decode()
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 240
@@ -56,8 +55,8 @@ async function logo(): Promise<string | null> {
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, 240, 240)
     ctx.drawImage(img, 0, 0, 240, 240)
-    logoCache = canvas.toDataURL('image/jpeg', 0.85)
-    return logoCache
+    logoCache = { url, data: canvas.toDataURL('image/jpeg', 0.85) }
+    return logoCache.data
   } catch {
     return null
   }
@@ -89,9 +88,9 @@ export class PdfReport {
 
   private async header() {
     const d = this.doc
-    d.setFillColor(...BURGUNDY_DARK)
+    d.setFillColor(...primaryDarkRgb())
     d.rect(0, 0, this.width, 34, 'F')
-    d.setFillColor(...AMBER)
+    d.setFillColor(...accentRgb())
     d.rect(0, 34, this.width, 1.2, 'F')
     const img = await logo()
     if (img) {
@@ -103,7 +102,7 @@ export class PdfReport {
     d.setTextColor(255, 255, 255)
     d.setFont('helvetica', 'bold')
     d.setFontSize(16)
-    d.text(clean(this.app?.school.name ?? 'Itqaan Academy').toUpperCase(), x, 15)
+    d.text(clean(this.app?.school.name ?? brand.name).toUpperCase(), x, 15)
     d.setFont('helvetica', 'normal')
     d.setFontSize(8.5)
     d.setTextColor(253, 234, 197)
@@ -136,7 +135,7 @@ export class PdfReport {
   section(text: string) {
     this.ensure(16)
     const d = this.doc
-    d.setFillColor(...BURGUNDY)
+    d.setFillColor(...primaryRgb())
     d.roundedRect(this.margin, this.y, this.width - this.margin * 2, 8, 1.5, 1.5, 'F')
     d.setTextColor(255, 255, 255)
     d.setFont('helvetica', 'bold')
@@ -193,7 +192,7 @@ export class PdfReport {
       d.roundedRect(this.margin + labelW, this.y, barW, 4, 1, 1, 'F')
       const fill = Math.max(0, Math.min(1, r.share)) * barW
       if (fill > 0.5) {
-        d.setFillColor(...(r.color ?? BURGUNDY))
+        d.setFillColor(...(r.color ?? primaryRgb()))
         d.roundedRect(this.margin + labelW, this.y, fill, 4, 1, 1, 'F')
       }
       d.setFont('helvetica', 'bold')
@@ -214,7 +213,7 @@ export class PdfReport {
       foot: opts.foot ? [opts.foot.map(clean)] : undefined,
       theme: 'grid',
       styles: { font: 'helvetica', fontSize: opts.fontSize ?? 8, cellPadding: 1.8, textColor: INK, lineColor: LINE, lineWidth: 0.2 },
-      headStyles: { fillColor: BURGUNDY, textColor: [255, 255, 255], fontStyle: 'bold' },
+      headStyles: { fillColor: primaryRgb(), textColor: [255, 255, 255], fontStyle: 'bold' },
       footStyles: { fillColor: CREAM, textColor: INK, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [252, 250, 246] },
       columnStyles,
@@ -258,7 +257,7 @@ export class PdfReport {
     d.setLineWidth(0.3)
     d.rect(this.margin, this.y, 3.6, 3.6)
     if (checked) {
-      d.setDrawColor(...BURGUNDY)
+      d.setDrawColor(...primaryRgb())
       d.setLineWidth(0.7)
       d.line(this.margin + 0.7, this.y + 1.9, this.margin + 1.6, this.y + 3)
       d.line(this.margin + 1.6, this.y + 3, this.margin + 3.1, this.y + 0.6)
@@ -320,7 +319,7 @@ export class PdfReport {
       d.setFont('helvetica', 'normal')
       d.setFontSize(7.5)
       d.setTextColor(...MUTED)
-      d.text(clean(`${this.app?.school.name ?? 'Itqaan Academy'}  |  ${this.footerNote || this.title}  |  ${stamp}`), this.margin, this.height - 7)
+      d.text(clean(`${this.app?.school.name ?? brand.name}  |  ${this.footerNote || this.title}  |  ${stamp}`), this.margin, this.height - 7)
       d.text(`${p} / ${pages}`, this.width - this.margin, this.height - 7, { align: 'right' })
     }
   }

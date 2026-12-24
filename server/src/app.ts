@@ -9,6 +9,7 @@ import { config } from './config.js'
 import { errorHandler, notFoundHandler } from './lib/errors.js'
 import { csrfGuard } from './modules/auth/middleware.js'
 import { modules } from './modules/index.js'
+import { schoolContext } from './schools/middleware.js'
 
 export function createApp() {
   const app = express()
@@ -56,6 +57,7 @@ export function createApp() {
     next()
   })
   api.use(csrfGuard)
+  api.use(schoolContext)
   for (const m of modules) api.use(`/${m.basePath}`, m.router)
   api.use(notFoundHandler)
   app.use('/api', api)

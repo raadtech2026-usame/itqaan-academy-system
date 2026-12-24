@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import type pg from 'pg'
 import { config } from './config.js'
-import { pool } from './db.js'
 
 /**
  * Minimal, dependable migration runner.
@@ -10,7 +10,7 @@ import { pool } from './db.js'
  * - A Postgres advisory lock prevents two replicas migrating at the same time.
  * To add a module's tables: create the next numbered file, e.g. 002_hifdh_progress.sql.
  */
-export async function migrate(): Promise<string[]> {
+export async function migrate(pool: Pick<pg.Pool, 'connect'>, dir = config.migrationsDir): Promise<string[]> {
   const client = await pool.connect()
   const applied: string[] = []
   try {
@@ -21,11 +21,11 @@ export async function migrate(): Promise<string[]> {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`)
     const done = new Set((await client.query<{ id: string }>('SELECT id FROM schema_migrations')).rows.map((r) => r.id))
-    const files = (await fs.readdir(config.migrationsDir)).filter((f) => /^\d+_.+\.sql$/.test(f)).sort()
+    const files = (await fs.readdir(dir)).filter((f) => /^\d+_.+\.sql$/.test(f)).sort()
 
     for (const file of files) {
       if (done.has(file)) continue
-      const sql = await fs.readFile(path.join(config.migrationsDir, file), 'utf8')
+      const sql = await fs.readFile(path.join(dir, file), 'utf8')
       try {
         await client.query('BEGIN')
         await client.query(sql)
