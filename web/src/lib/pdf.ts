@@ -98,7 +98,7 @@ export class PdfReport {
     if (img) {
       d.setFillColor(255, 255, 255)
       d.circle(this.margin + 10, 17, 10.5, 'F')
-      d.addImage(img, 'JPEG', this.margin + 1.5, 8.5, 17, 17)
+      d.addImage(img, 'JPEG', this.margin + 2.7, 9.7, 14.6, 14.6) // its corners stay inside the circle
     }
     const x = this.margin + (img ? 26 : 0)
     d.setTextColor(255, 255, 255)
@@ -162,7 +162,13 @@ export class PdfReport {
       d.setFont('helvetica', 'normal')
       d.setFontSize(7.5)
       d.setTextColor(...MUTED)
-      d.text(clean(it.label), x + 3, this.y + 5.5, { maxWidth: w - 6 })
+      // A long label takes two smaller lines above the value instead of running into it.
+      let label = d.splitTextToSize(clean(it.label), w - 6) as string[]
+      if (label.length > 1) {
+        d.setFontSize(6.5)
+        label = (d.splitTextToSize(clean(it.label), w - 6) as string[]).slice(0, 2)
+      }
+      d.text(label, x + 3, this.y + (label.length > 1 ? 4 : 5.5))
       d.setFont('helvetica', 'bold')
       d.setFontSize(12.5)
       d.setTextColor(...INK)
@@ -219,6 +225,11 @@ export class PdfReport {
       footStyles: { fillColor: CREAM, textColor: INK, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [252, 250, 246] },
       columnStyles,
+      // Totals line up with the numbers above them.
+      didParseCell: (c) => {
+        const a = c.section === 'foot' && opts.align?.[c.column.index]
+        if (a) c.cell.styles.halign = a
+      },
     })
     this.y = (this.doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
   }

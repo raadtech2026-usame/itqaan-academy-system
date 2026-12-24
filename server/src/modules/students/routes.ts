@@ -39,7 +39,7 @@ const studentSchema = z.object({
   address: optionalText(255),
   medicalNotes: optionalText(2000),
   notes: optionalText(2000),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 
   // ── Paper form §2: Qofka cunuga keena
   pickupName: optionalText(150),

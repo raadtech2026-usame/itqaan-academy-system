@@ -36,7 +36,7 @@ const staffSchema = z.object({
   startDate: isoDate.nullable().optional().transform((v) => v ?? null),
   isActive: z.boolean().default(true),
   notes: optionalText(1000),
-  login: loginSchema.default({ enabled: false }),
+  login: loginSchema.prefault({ enabled: false }),
 })
 
 const LIST_SQL = `
