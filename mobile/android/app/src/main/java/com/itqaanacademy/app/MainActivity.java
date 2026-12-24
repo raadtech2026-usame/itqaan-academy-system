@@ -1,4 +1,4 @@
-package tech.raadsystems.schools;
+package com.itqaanacademy.app;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

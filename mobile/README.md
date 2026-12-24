@@ -1,6 +1,6 @@
 # ITQAAN phone app
 
-The web pages (`web/`) packed with Capacitor. App ID `tech.raadsystems.schools` cannot change once published.
+The web pages (`web/`) packed with Capacitor. App ID `com.itqaanacademy.app` cannot change once published.
 
 1. `npm run sync` builds the pages for the app and copies them into `android/`.
 2. Put `keystore.properties` (kept outside git, with the signing key) in `android/` and set `sdk.dir` in `android/local.properties`.

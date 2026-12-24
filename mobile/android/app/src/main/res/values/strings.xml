@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">ITQAAN</string>
     <string name="title_activity_main">ITQAAN</string>
-    <string name="package_name">tech.raadsystems.schools</string>
-    <string name="custom_url_scheme">tech.raadsystems.schools</string>
+    <string name="package_name">com.itqaanacademy.app</string>
+    <string name="custom_url_scheme">com.itqaanacademy.app</string>
 </resources>
