@@ -10,7 +10,10 @@ import {
 import { hashPassword } from '../auth/routes.js'
 import { settingsDefaults, setSetting } from '../settings/service.js'
 
-export const temporaryPassword = () => `${crypto.randomBytes(6).toString('base64url')}7a`
+// No characters that look alike (0 O 1 l I): these passwords are read out and typed by hand.
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz'
+const pick = (chars: string, n: number) => Array.from({ length: n }, () => chars[crypto.randomInt(chars.length)]).join('')
+export const temporaryPassword = () => `${pick(LETTERS, 4)}-${pick('23456789', 4)}-${pick(LETTERS, 4)}`
 
 export async function upsertOwner(username: string): Promise<string> {
   const password = temporaryPassword()

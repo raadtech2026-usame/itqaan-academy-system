@@ -8,7 +8,7 @@ import { badRequest, unauthorized } from '../../lib/errors.js'
 import { clearSession, issueSession, requireAuth } from './middleware.js'
 import type { Role } from '../../../../shared/constants.js'
 import { DEFAULT_SCHOOL_CODE, splitLogin } from '../../../../shared/schools.js'
-import { inSchool } from '../../schools/context.js'
+import { currentSchool, inSchool } from '../../schools/context.js'
 import { getSchool, isKnownSchool } from '../../schools/registry.js'
 import { permissionsFor } from './permissions.js'
 
@@ -50,6 +50,7 @@ function publicUser(u: { id: number; username: string; full_name: string; role: 
     phone: u.phone ?? null,
     mustChangePassword: u.must_change_password,
     permissions: permissionsFor(u.role, u.permissions),
+    school: currentSchool().code,
   }
 }
 

@@ -11,6 +11,7 @@ export interface User {
   phone: string | null
   mustChangePassword: boolean
   permissions: string[]
+  school: string
 }
 
 export interface AppSettings {
@@ -65,6 +66,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (u: User) => {
       setUserState(u)
       if (!u.mustChangePassword) refreshApp()
+      // The first password change comes before the app settings: show the right school there too.
+      else if (u.school !== brand.code) {
+        api
+          .get<{ name: string; nameAr: string; brand: { code: string; isDefault: boolean; color: string | null; accent: string | null; logo: string | null } }>('/settings/public', { school: u.school })
+          .then((s) => {
+            applyBrand(s.brand.isDefault ? null : { ...s.brand, name: s.name, nameAr: s.nameAr })
+            setUserState({ ...u })
+          })
+          .catch(() => {})
+      }
     },
     [refreshApp],
   )
