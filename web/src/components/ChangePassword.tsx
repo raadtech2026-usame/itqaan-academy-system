@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
+import { setToken } from '../lib/app'
 import { useAuth, type User } from '../lib/auth'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
@@ -24,10 +25,11 @@ export function ChangePasswordForm({ onDone, forced }: { onDone?: () => void; fo
     }
     setBusy(true)
     try {
-      const r = await api.post<{ user: User }>('/auth/change-password', {
+      const r = await api.post<{ user: User; token?: string }>('/auth/change-password', {
         currentPassword: form.currentPassword,
         newPassword: form.newPassword,
       })
+      if (r.token) setToken(r.token)
       setUser(r.user)
       toast(t('pw.saved'))
       setForm({ currentPassword: '', newPassword: '', confirm: '' })

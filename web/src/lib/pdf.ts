@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import * as autoTableModule from 'jspdf-autotable'
 import type { RowInput, UserOptions } from 'jspdf-autotable'
 import { api } from './api'
+import { isApp, saveFile } from './app'
 import { accentRgb, brand, logoUrl, primaryDarkRgb, primaryRgb } from './brand'
 import type { AppSettings } from './auth'
 import { date as fmtDate, money } from './format'
@@ -47,6 +48,7 @@ async function logo(): Promise<string | null> {
   try {
     // The source logo is 2560px; embed a 240px copy so PDFs stay small (~30 KB instead of ~400 KB).
     const img = new Image()
+    if (isApp) img.crossOrigin = 'anonymous' // the server is another address there
     img.src = url
     await img.decode()
     const canvas = document.createElement('canvas')
@@ -326,7 +328,7 @@ export class PdfReport {
 
   save(filename: string) {
     this.finalize()
-    this.doc.save(filename)
+    void saveFile(this.doc.output('blob'), filename)
   }
 
   /**
@@ -336,7 +338,7 @@ export class PdfReport {
   preview(win: Window | null, filename: string, labels: { title: string; download: string; hint: string }) {
     this.finalize()
     if (!win || win.closed) {
-      this.doc.save(filename)
+      void saveFile(this.doc.output('blob'), filename)
       return
     }
     showPdfInTab(win, this.doc.output('blob'), filename, labels)
@@ -347,6 +349,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 /** Opens an empty tab synchronously (must be called directly inside the user's click). */
 export function openPreviewTab(loadingText: string): Window | null {
+  if (isApp) return null // shown with the phone's own PDF viewer instead
   const win = window.open('', '_blank')
   if (!win) return null
   win.document.write(

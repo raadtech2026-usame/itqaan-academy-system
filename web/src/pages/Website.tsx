@@ -45,6 +45,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { VIDEO_MAX_BYTES, WEBSITE_DEFAULTS, WEBSITE_ICONS, mediaId, type WebsiteContent, type WebsiteIcon } from '@shared/website'
 import { Alert, Button, Card, ErrorState, Field, Modal, PageHeader, Spinner, Switch } from '../components/ui'
 import { api, ApiError } from '../lib/api'
+import { authHeaders, serverUrl } from '../lib/app'
 import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
@@ -55,7 +56,7 @@ export const SITE_URL = 'https://itqaanacademy.com'
 export function imageUrl(ref: string): string {
   if (!ref) return ''
   const id = mediaId(ref)
-  if (id !== null) return `/api/public/media/${id}`
+  if (id !== null) return serverUrl(`/api/public/media/${id}`)
   if (ref.startsWith('/')) return `${SITE_URL}${ref}`
   return ref
 }
@@ -1101,7 +1102,8 @@ function uploadVideo(file: File, size: { width: number; height: number }, onProg
   return new Promise((resolve, reject) => {
     const qs = new URLSearchParams({ name: file.name.slice(0, 200), width: String(size.width), height: String(size.height) })
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `/api/website/media/video?${qs}`)
+    xhr.open('POST', serverUrl(`/api/website/media/video?${qs}`))
+    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v)
     xhr.setRequestHeader('Content-Type', file.type)
     xhr.setRequestHeader('X-Requested-With', 'itqaan')
     xhr.responseType = 'json'

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SchoolModule } from '@shared/schools'
+import { isApp, setToken } from './app'
 import { applyBrand, brand } from './brand'
-import { api, setForbiddenHandler, setUnauthorizedHandler } from './api'
+import { api, ApiError, setForbiddenHandler, setUnauthorizedHandler } from './api'
 
 export interface User {
   id: number
@@ -35,6 +36,9 @@ interface AuthState {
   user: User | null
   app: AppSettings | null
   ready: boolean
+  /** The app was opened without a connection: we cannot tell yet who is signed in. */
+  offline: boolean
+  retry: () => void
   login: (username: string, password: string) => Promise<User>
   logout: () => Promise<void>
   setUser: (u: User) => void
@@ -51,6 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null)
   const [app, setApp] = useState<AppSettings | null>(null)
   const [ready, setReady] = useState(false)
+  const [offline, setOffline] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => {
+    setReady(false)
+    setAttempt((n) => n + 1)
+  }, [])
 
   const refreshApp = useCallback(async () => {
     try {
@@ -81,13 +91,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUserState(null))
+    setUnauthorizedHandler(() => {
+      setToken(null)
+      setUserState(null)
+    })
     api
       .get<{ user: User }>('/auth/me')
-      .then((r) => setUser(r.user))
-      .catch(() => setUserState(null))
+      .then((r) => {
+        setOffline(false)
+        setUser(r.user)
+      })
+      .catch((e) => {
+        setOffline(isApp && !(e instanceof ApiError && e.status < 500))
+        setUserState(null)
+      })
       .finally(() => setReady(true))
-  }, [setUser])
+  }, [setUser, attempt])
 
   const signedIn = Boolean(user)
   const lastCheck = useRef(0)
@@ -121,7 +140,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string) => {
-      const r = await api.post<{ user: User }>('/auth/login', { username, password, school: brand.code })
+      const r = await api.post<{ user: User; token?: string }>('/auth/login', { username, password, school: brand.code })
+      if (r.token) setToken(r.token)
       setUser(r.user)
       return r.user
     },
@@ -130,6 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/auth/logout').catch(() => {})
+    setToken(null)
     setUserState(null)
   }, [])
 
@@ -140,8 +161,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ user, app, ready, login, logout, setUser, refreshApp, refreshUser, can }),
-    [user, app, ready, login, logout, setUser, refreshApp, refreshUser, can],
+    () => ({ user, app, ready, offline, retry, login, logout, setUser, refreshApp, refreshUser, can }),
+    [user, app, ready, offline, retry, login, logout, setUser, refreshApp, refreshUser, can],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

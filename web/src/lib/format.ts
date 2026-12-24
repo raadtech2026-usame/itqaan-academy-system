@@ -1,3 +1,4 @@
+import { saveFile } from './app'
 import type { Lang } from './i18n'
 
 export function money(n: number | null | undefined, currency = 'USD') {
@@ -82,10 +83,5 @@ export function downloadCsv(filename: string, rows: (string | number | null | un
     .map((r) => r.map((c) => (c === null || c === undefined ? '' : `"${String(c).replaceAll('"', '""')}"`)).join(','))
     .join('\r\n')
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  void saveFile(blob, filename)
 }

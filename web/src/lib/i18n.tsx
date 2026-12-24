@@ -10,6 +10,8 @@ const dict = {
   // ── App shell
   'app.name': ['Itqaan Academy', 'Itqaan Academy'],
   'app.system': ['Nidaamka Maamulka', 'Management System'],
+  'app.menu': ['Menu', 'Menu'],
+  'app.offline': ['Internet ma jiro. Hubi xiriirka, kadibna mar kale isku day.', 'No internet connection. Check it and try again.'],
   'nav.dashboard': ['Guddiga', 'Dashboard'],
   'nav.students': ['Ardayda', 'Students'],
   'nav.enroll': ['Diiwaangelin', 'Enrollment'],

@@ -1,4 +1,5 @@
 import { Ban, Download, FilePlus2, FileText, Printer, Receipt, Search, TrendingUp, UsersRound, Wallet } from 'lucide-react'
+import { isApp } from '../lib/app'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, EmptyState, ErrorState, Field, InvoiceStatusBadge, Modal, PageHeader, Pagination, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
@@ -301,7 +302,7 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
                 {t('fees.void')}
               </Button>
             )}
-            <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>{t('common.print')}</Button>
+            {!isApp && <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>{t('common.print')}</Button>}
             <Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>
           </>
         )

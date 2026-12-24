@@ -11,6 +11,23 @@ import { csrfGuard } from './modules/auth/middleware.js'
 import { modules } from './modules/index.js'
 import { schoolContext } from './schools/middleware.js'
 
+/** Where the pages of the phone app live (Android, iPhone). */
+const APP_ORIGINS = ['https://localhost', 'capacitor://localhost']
+
+/**
+ * Lets the phone app read answers. Cookies are never allowed across (no Allow-Credentials), so a web page that
+ * happens to run on one of these addresses cannot act as somebody signed in to the website.
+ */
+const appOrigins: express.RequestHandler = (req, res, next) => {
+  const origin = req.get('Origin')
+  if (!origin || !APP_ORIGINS.includes(origin) || req.path.startsWith('/platform')) return next()
+  res.vary('Origin')
+  res.set('Access-Control-Allow-Origin', origin)
+  if (req.method !== 'OPTIONS') return next()
+  res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Client, X-Requested-With', 'Access-Control-Max-Age': '7200' })
+  res.status(204).end()
+}
+
 export function createApp() {
   const app = express()
   app.disable('x-powered-by')
@@ -40,6 +57,7 @@ export function createApp() {
       crossOriginEmbedderPolicy: false,
     }),
   )
+  app.use('/api', appOrigins)
   app.use(compression())
   // Picture uploads parse their own (larger) body; everything else is capped at 1 MB.
   const json = express.json({ limit: '1mb' })

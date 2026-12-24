@@ -2,7 +2,9 @@ import { KeyRound, LogOut, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { logoUrl } from '../lib/brand'
+import { isApp } from '../lib/app'
+import { brand, logoUrl } from '../lib/brand'
+import { BottomNav } from './BottomNav'
 import { SchoolName } from './SchoolName'
 import { date } from '../lib/format'
 import { useT } from '../lib/i18n'
@@ -70,7 +72,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
 export default function Layout() {
   const { t, lang, setLang } = useT()
-  const { user, logout, refreshUser } = useAuth()
+  const { user, app, logout, refreshUser } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [pwOpen, setPwOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -113,12 +115,18 @@ export default function Layout() {
         <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
           <button
             type="button"
-            className="rounded-xl border border-slate-200 bg-white p-2 text-charcoal-800 lg:hidden"
+            className={`rounded-xl border border-slate-200 bg-white p-2 text-charcoal-800 lg:hidden ${isApp ? 'hidden' : ''}`}
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
           </button>
+          {isApp && (
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <img src={logoUrl()} alt="" className="h-9 w-9 shrink-0 rounded-full border border-slate-200 bg-white object-cover" />
+              <span className="truncate font-heading text-sm font-bold text-charcoal-900">{app?.school.name ?? brand.name}</span>
+            </div>
+          )}
           <div className="hidden text-sm text-slate-500 sm:block">
             <span className="font-semibold text-charcoal-800">{t('common.today')}</span> · {date(todayISO(), lang)}
           </div>
@@ -189,6 +197,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
+      {isApp && <BottomNav onMenu={() => setMobileOpen(true)} />}
       <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
     </div>
   )

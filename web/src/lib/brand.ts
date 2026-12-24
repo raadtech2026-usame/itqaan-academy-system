@@ -1,4 +1,5 @@
 import { accentShades, primaryShades, type Shades } from '@shared/brand'
+import { serverUrl } from './app'
 import { DEFAULT_SCHOOL_CODE } from '@shared/schools'
 
 /** What a device remembers about its school, so the sign-in page already shows it next time. */
@@ -16,7 +17,7 @@ const ITQAAN: Brand = { code: DEFAULT_SCHOOL_CODE, name: 'Itqaan Academy', nameA
 /** The school on screen. Also read by the PDF and Excel makers, which are not React components. */
 export let brand: Brand = ITQAAN
 export const isDefaultSchool = () => brand.code === DEFAULT_SCHOOL_CODE
-export const logoUrl = () => brand.logo ?? (isDefaultSchool() ? '/logo.jpg' : initialsLogo())
+export const logoUrl = () => (brand.logo && serverUrl(brand.logo)) ?? (isDefaultSchool() ? '/logo.jpg' : initialsLogo())
 
 /** A plain badge with the school's initials, until the owner uploads a logo. */
 function initialsLogo(): string {

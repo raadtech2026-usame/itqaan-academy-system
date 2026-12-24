@@ -1,3 +1,4 @@
+import { saveFile } from './app'
 import type { AppSettings } from './auth'
 import { brand, primaryRgb } from './brand'
 
@@ -96,12 +97,5 @@ export async function downloadExcel(filename: string, sheets: SheetSpec[], meta:
 
   const buf = await wb.xlsx.writeBuffer()
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 2000)
+  await saveFile(blob, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`)
 }

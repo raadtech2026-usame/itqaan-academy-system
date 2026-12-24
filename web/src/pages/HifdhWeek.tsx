@@ -1,4 +1,5 @@
 import { brand, logoUrl } from '../lib/brand'
+import { isApp } from '../lib/app'
 import { ArrowLeft, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, ErrorState, Spinner } from '../components/ui'
@@ -75,7 +76,7 @@ export default function HifdhWeek() {
         <div className="ml-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" icon={<ChevronLeft className="h-4 w-4" />} onClick={() => go(-7)} aria-label={t('wk.prev')} />
           <Button variant="secondary" size="sm" icon={<ChevronRight className="h-4 w-4" />} onClick={() => go(7)} disabled={addDaysISO(data.weekStart, 7) > todayISO()} aria-label={t('wk.next')} />
-          <Button size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>
+          {!isApp && <Button size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>}
         </div>
       </div>
 

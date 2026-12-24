@@ -31,6 +31,8 @@ settingsRouter.get('/public', async (_req, res) => {
 settingsRouter.get('/logo/:code', async (req, res) => {
   const r = await platformPool.query('SELECT logo, logo_mime FROM schools WHERE code = $1 AND logo IS NOT NULL', [String(req.params.code)])
   if (!r.rowCount) throw notFound('Logo')
+  // The phone app shows it from its own address.
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin')
   // The address carries the version, so it can be cached for good.
   res.set('Cache-Control', 'public, max-age=31536000, immutable').type(r.rows[0].logo_mime).send(r.rows[0].logo)
 })

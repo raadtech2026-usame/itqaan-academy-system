@@ -74,8 +74,8 @@ async function signIn(req: Request, res: Response, username: string, password: s
   }
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id])
   await logActivity({ userId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, summary: `${user.full_name} signed in` })
-  issueSession(req, res, user.id, user.token_version)
-  res.json({ user: publicUser(user) })
+  const token = issueSession(req, res, user.id, user.token_version)
+  res.json({ user: publicUser(user), token })
 }
 
 authRouter.post('/logout', (req, res) => {
@@ -107,6 +107,6 @@ authRouter.post('/change-password', requireAuth, async (req, res) => {
   )
   await logActivity({ userId: req.user!.id, action: 'auth.password_change', entity: 'user', entityId: req.user!.id, summary: 'Changed own password' })
   // Re-issue the session with the new token version (old sessions elsewhere are invalidated).
-  issueSession(req, res, updated.id, updated.token_version)
-  res.json({ user: publicUser(updated) })
+  const token = issueSession(req, res, updated.id, updated.token_version)
+  res.json({ user: publicUser(updated), token })
 })

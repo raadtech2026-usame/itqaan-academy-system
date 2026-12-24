@@ -82,3 +82,20 @@
   body:has(.print-area) .print-area * { visibility: visible; }
   body:has(.print-area) .print-area { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 24px; }
 }
+
+/* Phone app only (html.app): room for the phone's own bars and for the bottom menu. */
+html.app {
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --nav: calc(3.75rem + var(--bottom));
+  -webkit-tap-highlight-color: transparent;
+}
+html.app body { padding-top: var(--top); overscroll-behavior-y: none; }
+html.app body::before { content: ''; position: fixed; inset: 0 0 auto; height: var(--top); z-index: 45; background: rgb(var(--primary-950)); }
+html.app header.sticky { top: var(--top); }
+html.app .app-nav { bottom: 0; height: var(--nav); padding-bottom: var(--bottom); }
+@media (max-width: 1023px) {
+  html.app main { padding-bottom: calc(var(--nav) + 1.5rem); }
+  html.app .fixed.bottom-0 { bottom: var(--nav); }
+  html.app .fixed.bottom-4 { bottom: calc(var(--nav) + 1rem); }
+}

@@ -6,6 +6,7 @@ import { emptyFeePlan, FeePlanEditor, feePlanPayload, FeeSummary, useFeeBreakdow
 import { emptyStudent, FormSection, StudentFormSections, studentPayload, type StudentFormState } from '../components/StudentForm'
 import { Alert, Button, Field, PageHeader, Spinner, Switch } from '../components/ui'
 import { api, ApiError } from '../lib/api'
+import { isApp } from '../lib/app'
 import { useAuth } from '../lib/auth'
 import { money } from '../lib/format'
 import { useApi } from '../lib/hooks'
@@ -83,7 +84,7 @@ export default function Enroll() {
 
   function printForm(studentId: number, win?: Window | null) {
     const w = win === undefined ? openPreviewTab(t('print.opening')) : win
-    setPrintBlocked(!w)
+    setPrintBlocked(!w && !isApp)
     previewStudentFormPdf(w, studentId, app, t).catch((e) => {
       w?.close()
       toast((e as Error).message, 'error')

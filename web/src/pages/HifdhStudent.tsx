@@ -1,4 +1,5 @@
 import { brand, logoUrl } from '../lib/brand'
+import { isApp } from '../lib/app'
 import { ArrowLeft, Medal, Pencil, Printer } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -76,7 +77,7 @@ export default function HifdhStudent() {
           </div>
           <div className="no-print flex gap-2">
             <Link to={`/hifdh/student/${s.id}/week`}><Button variant="secondary" size="sm">{t('wk.card')}</Button></Link>
-            <Button variant="secondary" size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>
+            {!isApp && <Button variant="secondary" size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>}
             {data.canWrite && (
               <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setPlanOpen(true)}>{p.hasPlan ? t('hif.editPlan') : t('hif.setPlan')}</Button>
             )}

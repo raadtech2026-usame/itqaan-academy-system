@@ -6,7 +6,7 @@ import { one } from '../../db.js'
 import { forbidden, unauthorized } from '../../lib/errors.js'
 import { currentSchool } from '../../schools/context.js'
 import { can, permissionsOf } from './permissions.js'
-import { readSession, SESSION_COOKIE, type TokenPayload } from './session.js'
+import { isAppClient, readSession, SESSION_COOKIE, type TokenPayload } from './session.js'
 
 export interface SessionUser {
   id: number
@@ -27,12 +27,17 @@ declare global {
   }
 }
 
-export function issueSession(req: Request, res: Response, userId: number, tokenVersion: number) {
+/** Signs the person in. Returns the token for the phone app; a browser gets a cookie its scripts cannot read. */
+export function issueSession(req: Request, res: Response, userId: number, tokenVersion: number): string | undefined {
   const school = currentSchool()
+  const app = isAppClient(req)
   const token = jwt.sign({ tv: tokenVersion, ...(school.isDefault ? {} : { sch: school.code }) } satisfies Omit<TokenPayload, 'sub'>, config.jwtSecret, {
     subject: String(userId),
-    expiresIn: `${config.sessionTtlHours}h`,
+    // A phone belongs to one person, who should not type a password every day. Every request still checks the
+    // account, so disabling it or changing the password signs the phone out at once.
+    expiresIn: app ? '30d' : `${config.sessionTtlHours}h`,
   })
+  if (app) return token
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
@@ -52,8 +57,6 @@ export function clearSession(req: Request, res: Response) {
  * deactivation or a password reset (token_version bump) takes effect immediately.
  */
 export const requireAuth: RequestHandler = async (req, _res, next) => {
-  const token = req.cookies?.[SESSION_COOKIE]
-  if (!token) return next(unauthorized())
   const payload = readSession(req)
   if (!payload) return next(unauthorized('Your session has expired. Please sign in again.'))
   // User numbers repeat between schools: a session only counts inside the school that issued it.

@@ -1,4 +1,5 @@
 import { BookOpen, BookOpenCheck, CalendarClock, Circle, Gamepad2, Moon, Pencil, Plus, Printer, Save, Star, Trash2, Utensils, type LucideIcon } from 'lucide-react'
+import { isApp } from '../lib/app'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SCHEDULE_KINDS, scheduleProblem, slotMinutes, timeToMinutes, type ScheduleKind } from '@shared/schedule'
@@ -179,7 +180,7 @@ function ClassTimetable({ classId, others }: { classId: string; others: { id: nu
 
   const actions = (
     <div className="no-print flex flex-wrap items-center gap-2">
-      <Button variant="secondary" size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>
+      {!isApp && <Button variant="secondary" size="sm" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>{t('common.print')}</Button>}
       {canEdit && !editing && <Button size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={startEdit}>{t('common.edit')}</Button>}
     </div>
   )

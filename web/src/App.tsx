@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ChangePasswordForm } from './components/ChangePassword'
 import Layout from './components/Layout'
-import { Spinner } from './components/ui'
+import { ErrorState, Spinner } from './components/ui'
 import { useAuth } from './lib/auth'
 import { logoUrl } from './lib/brand'
 import { useT } from './lib/i18n'
@@ -50,8 +50,17 @@ function ForcedPasswordChange() {
 }
 
 export default function App() {
-  const { user, ready } = useAuth()
+  const { user, ready, offline, retry } = useAuth()
+  const { t } = useT()
   if (!ready) return <Spinner />
+  if (offline) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-cream-50 p-6 text-center">
+        <img src={logoUrl()} alt="" className="h-20 w-20 rounded-full border border-slate-200 bg-white object-cover" />
+        <ErrorState message={t('app.offline')} onRetry={retry} />
+      </div>
+    )
+  }
   if (!user) return <Login />
   if (user.mustChangePassword) return <ForcedPasswordChange />
 

@@ -1,0 +1,21 @@
+{
+  "name": "@itqaan/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The phone app: the web pages packed with Capacitor",
+  "scripts": {
+    "web": "cd ../web && npx cross-env VITE_APP=1 vite build --outDir ../mobile/www --emptyOutDir",
+    "sync": "npm run web && cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "cross-env": "^10.1.0"
+  }
+}

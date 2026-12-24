@@ -1,3 +1,5 @@
+import { authHeaders, SERVER } from './app'
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -22,10 +24,11 @@ export const setForbiddenHandler = (fn: (() => void) | null) => {
 }
 
 async function request<T>(method: Method, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${url}`, {
+  const res = await fetch(`${SERVER}/api${url}`, {
     method,
     credentials: 'same-origin',
     headers: {
+      ...authHeaders(),
       Accept: 'application/json',
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       // CSRF guard header expected by the API for state-changing requests.
