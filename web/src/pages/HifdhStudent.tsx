@@ -325,12 +325,13 @@ function PlanModal({ detail, onClose, onSaved }: { detail: Detail; onClose: () =
   const [busy, setBusy] = useState(false)
   const groups = useApi<Group[]>('/hifdh/groups', { classId: detail.student.classId })
   const levels = useApi<Level[]>('/hifdh/levels')
+  const classLevel = useApi<{ levelId: number | null }>('/hifdh/class-level', { classId: detail.student.classId })
   const juzLabel = useJuzLabel()
   const [groupId, setGroupId] = useState(p.group ? String(p.group.id) : '')
   const config = useApi<{ juzOrder: 'desc' | 'amma_first' }>('/hifdh/config')
   const [levelId, setLevelId] = useState(p.ownLevelId ? String(p.ownLevelId) : '')
   const [days, setDays] = useState<number[] | null>(p.ownDays)
-  const ownLevel = levels.data?.find((l) => String(l.id) === (levelId || String(groups.data?.find((g) => String(g.id) === groupId)?.levelId ?? '')))
+  const ownLevel = levels.data?.find((l) => String(l.id) === (levelId || String(groups.data?.find((g) => String(g.id) === groupId)?.level?.id ?? classLevel.data?.levelId ?? '')))
   const startOfLevel = () => {
     if (!ownLevel) return
     const idx = [...Array(ownLevel.juzTo - ownLevel.juzFrom + 1)].map((_, i) => seqOfQuranJuz(ownLevel.juzFrom + i, config.data?.juzOrder ?? 'desc') - 1)

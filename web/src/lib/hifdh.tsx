@@ -73,6 +73,7 @@ export interface Level {
   juzCount: number
   totalLines: number
   duration: Duration
+  classes: number
   groups: number
   students: number
 }

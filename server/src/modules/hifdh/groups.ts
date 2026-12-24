@@ -48,6 +48,7 @@ const mapLevel = (l: any) => {
     juzCount,
     totalLines,
     duration: levelDuration(totalLines, (l.daily_lines + (l.daily_lines_max ?? l.daily_lines)) / 2, l.days.length),
+    classes: l.classes ?? 0,
     groups: l.groups ?? 0,
     students: l.students ?? 0,
   }
@@ -57,7 +58,10 @@ groupsRouter.get('/levels', async (_req, res) => {
   const rows = await many(
     `SELECT l.*,
             (SELECT count(*) FROM hifdh_groups g WHERE g.level_id = l.id)::int AS groups,
-            (SELECT count(*) FROM student_hifdh_plans p WHERE p.level_id = l.id OR p.group_id IN (SELECT id FROM hifdh_groups g2 WHERE g2.level_id = l.id))::int AS students
+            (SELECT count(*) FROM classes c WHERE c.hifdh_level_id = l.id)::int AS classes,
+            (SELECT count(*) FROM students s JOIN classes c ON c.id = s.class_id AND c.hifdh_enabled
+               LEFT JOIN student_hifdh_plans p ON p.student_id = s.id LEFT JOIN hifdh_groups g2 ON g2.id = p.group_id
+              WHERE s.status = 'active' AND COALESCE(p.level_id, g2.level_id, c.hifdh_level_id) = l.id)::int AS students
        FROM hifdh_levels l ORDER BY l.sort_order, l.juz_from DESC, l.id`,
   )
   res.json(rows.map(mapLevel))
@@ -92,6 +96,47 @@ groupsRouter.delete('/levels/:id', requirePermission('settings.manage'), async (
   if (!row) throw notFound('Level')
   await logActivity({ userId: req.user!.id, action: 'hifdh.level.delete', entity: 'hifdh_level', entityId: id, summary: `Deleted hifdh level ${row.name}` })
   res.json({ ok: true })
+})
+
+// ───────────────────────── One level for a whole class ─────────────────────────
+
+groupsRouter.get('/class-level', async (req, res) => {
+  const { classId } = z.object({ classId: z.coerce.number().int().positive() }).parse(req.query)
+  await assertClassAccess(req.user!, classId)
+  await assertHifdhClass(classId)
+  const c = await one<{ hifdh_level_id: number | null }>('SELECT hifdh_level_id FROM classes WHERE id = $1', [classId])
+  res.json({ levelId: c?.hifdh_level_id ?? null })
+})
+
+/** Children in a group with a level, or with a level of their own, keep it; everyone else follows the class. */
+groupsRouter.put('/class-level', requirePermission('hifdh.write'), async (req, res) => {
+  const d = z.object({ classId: z.coerce.number().int().positive(), levelId: z.coerce.number().int().positive().nullable() }).parse(req.body)
+  await assertClassAccess(req.user!, d.classId)
+  await assertHifdhClass(d.classId)
+  const level = d.levelId ? await one<{ name: string }>('SELECT name FROM hifdh_levels WHERE id = $1', [d.levelId]) : null
+  if (d.levelId && !level) throw badRequest('That level does not exist')
+  const today = todayISO()
+  const cfg = await getSetting('hifdh')
+  await tx(async (c) => {
+    const cls = await one<{ name: string; hifdh_level_id: number | null }>('SELECT name, hifdh_level_id FROM classes WHERE id = $1 FOR UPDATE', [d.classId], c)
+    if (!cls || cls.hifdh_level_id === d.levelId) return
+    await c.query('UPDATE classes SET hifdh_level_id = $2, updated_at = now() WHERE id = $1', [d.classId, d.levelId])
+    const followers = await many<{ student_id: number }>(
+      `SELECT p.student_id FROM student_hifdh_plans p JOIN students s ON s.id = p.student_id LEFT JOIN hifdh_groups g ON g.id = p.group_id
+        WHERE s.class_id = $1 AND s.status = 'active' AND p.level_id IS NULL AND g.level_id IS NULL`,
+      [d.classId],
+      c,
+    )
+    const ids = followers.map((f) => f.student_id)
+    // Their quota changed: measured from today on, the past is not judged again.
+    await rebase(c, ids, today)
+    if (d.levelId) {
+      const prog = await loadProgress(ids, cfg, today, c)
+      for (const id of ids) await logLevel(c, id, d.levelId, null, prog.get(id)?.lines ?? 0)
+    }
+    await logActivity({ userId: req.user!.id, action: 'hifdh.class.level', entity: 'class', entityId: d.classId, summary: `Hifdh level of ${cls.name}: ${level?.name ?? 'none'}` }, c)
+  })
+  res.json({ levelId: d.levelId })
 })
 
 // ───────────────────────── Groups (class teacher or admin) ─────────────────────────
@@ -138,8 +183,8 @@ groupsRouter.get('/groups', async (req, res) => {
   await assertHifdhClass(classId)
   const cfg = await getSetting('hifdh')
   const groups = await many(
-    `SELECT g.*, l.name AS level_name, l.juz_from, l.juz_to, l.daily_lines AS level_lines, l.daily_lines_max AS level_lines_max, l.days AS level_days
-       FROM hifdh_groups g LEFT JOIN hifdh_levels l ON l.id = g.level_id
+    `SELECT g.*, l.id AS eff_level_id, l.name AS level_name, l.juz_from, l.juz_to, l.daily_lines AS level_lines, l.daily_lines_max AS level_lines_max, l.days AS level_days
+       FROM hifdh_groups g JOIN classes c ON c.id = g.class_id LEFT JOIN hifdh_levels l ON l.id = COALESCE(g.level_id, c.hifdh_level_id)
       WHERE g.class_id = $1 ORDER BY g.name`,
     [classId],
   )
@@ -165,7 +210,8 @@ groupsRouter.get('/groups', async (req, res) => {
         classId: g.class_id,
         name: g.name,
         levelId: g.level_id,
-        level: g.level_id ? { id: g.level_id, name: g.level_name, juzFrom: g.juz_from, juzTo: g.juz_to } : null,
+        // Without a level of its own a group follows the class's.
+        level: g.eff_level_id ? { id: g.eff_level_id, name: g.level_name, juzFrom: g.juz_from, juzTo: g.juz_to } : null,
         dailyLines: g.daily_lines,
         dailyLinesMax: g.daily_lines ? g.daily_lines_max ?? g.daily_lines : null,
         days: g.days,

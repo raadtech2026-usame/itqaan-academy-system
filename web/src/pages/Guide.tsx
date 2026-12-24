@@ -239,10 +239,10 @@ const SECTIONS: Section[] = [
     intro: ['Mustawe waa qayb Qur\'aanka ah (tusaale juz 4 ilaa juz 6), qoondo maalinle ah iyo maalmo. Nidaamku wuxuu xisaabiyaa inta ay qaadanayso.', 'A level is a stretch of the Qur\'an (e.g. juz 4 to juz 6), a daily quota and the days. The system works out how long it takes.'],
     to: '/hifdh?tab=pace',
     steps: [
-      ['Xifdinta → "Dejinta" → "Mustawayaasha" → "Mustawaa cusub".', 'Hifdh → "Setup" → "Levels" → "New level".'],
+      ['12 mustawe oo ka yimid "Jadwalka Xifdinta Qur\'aanka" ayaa diyaar ah. Mid kale: Xifdinta → "Dejinta" → "Mustawayaasha" → "Mustawaa cusub".', '12 levels from the academy\'s schedule are ready. For another one: Hifdh → "Setup" → "Levels" → "New level".'],
       ['Dooro juz-ka ugu horreeya iyo kan ugu dambeeya ee mustawahaas (1–30, juz-yada Qur\'aanka dhabta ah). Camma = juz 30.', 'Choose the first and last juz of the level (1–30, the real Qur\'an juz numbers). Amma = juz 30.'],
       ['Geli sadarka laga rabo maalintii: ugu yaraan iyo ugu badnaan, tusaale 5–7, iyo maalmaha usbuuca. Natiijada casharka iyo muddada mustawaha labadaba halkan ayaa laga xisaabiyaa (muddada waxaa lagu xisaabiyaa dhexda, 6).', 'Enter the lines asked for each day: at least and at most, e.g. 5–7, and the weekdays. Lesson grades and the length of the level both come from this (the length uses the middle, 6).'],
-      ['Macalinku wuxuu mustawahaan ku dhejiyaa qoox ama arday. Mustawe tirtiray ma tirtirayo xogta xifdinta.', 'Teachers then attach the level to a group or a child. Deleting a level does not delete memorisation records.'],
+      ['Mustawaha waxaa loo dooran karaa fasalka oo dhan, qoox ama hal arday (Dejinta → Qooxyada). Midka ardayga ayaa ka horreeya kan qooxda, kan qooxduna kan fasalka. Mustawe tirtiray ma tirtirayo xogta xifdinta.', 'A level can be chosen for the whole class, a group or one child (Setup → Groups). The child\'s wins over the group\'s, the group\'s over the class\'s. Deleting a level does not delete memorisation records.'],
     ],
     tip: ['Sadarka waa kan dhabta ah ee Mushaf Madiina. Cinwaannada suuradaha iyo basmalada lama tiriyo.', 'Lines are the real lines of the Madina mushaf. Surah titles and the basmala are not counted.'],
   },

@@ -163,7 +163,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
   const out = new Map<number, Progress>()
   if (!studentIds.length) return out
 
-  const [plans, sums, lasts, absences, allEntries] = await Promise.all([
+  const [plans, sums, lasts, absences, allEntries, classLevels] = await Promise.all([
     many<PlanRow>(
       `SELECT student_id, start_date, start_lines, daily_target, daily_target_max, notes, group_id, level_id, days, expect_from, expect_lines
          FROM student_hifdh_plans WHERE student_id = ANY($1::int[])`,
@@ -201,7 +201,15 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
       [studentIds],
       db,
     ),
+    // The class's level reaches children who have not started yet too.
+    many<{ id: number; hifdh_level_id: number }>(
+      `SELECT s.id, c.hifdh_level_id FROM students s JOIN classes c ON c.id = s.class_id
+        WHERE s.id = ANY($1::int[]) AND c.hifdh_level_id IS NOT NULL`,
+      [studentIds],
+      db,
+    ),
   ])
+  const classLevelBy = new Map(classLevels.map((r) => [r.id, r.hifdh_level_id]))
   const entriesBy = new Map<number, (CoverageEntry & { date: string })[]>()
   for (const e of allEntries) {
     if (!entriesBy.has(e.student_id)) entriesBy.set(e.student_id, [])
@@ -212,7 +220,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
   const groupIds = [...new Set(plans.map((p) => p.group_id).filter((x): x is number => x !== null))]
   const groups = groupIds.length ? await many<GroupRow>('SELECT id, name, level_id, daily_lines, daily_lines_max, days FROM hifdh_groups WHERE id = ANY($1::int[])', [groupIds], db) : []
   const groupBy = new Map(groups.map((g) => [g.id, g]))
-  const levelIds = [...new Set([...plans.map((p) => p.level_id), ...groups.map((g) => g.level_id)].filter((x): x is number => x !== null))]
+  const levelIds = [...new Set([...plans.map((p) => p.level_id), ...groups.map((g) => g.level_id), ...classLevelBy.values()].filter((x): x is number => x !== null))]
   const levels = levelIds.length ? await many<LevelRow>('SELECT id, name, juz_from, juz_to, daily_lines, daily_lines_max, days FROM hifdh_levels WHERE id = ANY($1::int[])', [levelIds], db) : []
   const levelBy = new Map(levels.map((l) => [l.id, l]))
 
@@ -235,7 +243,7 @@ export async function loadProgress(studentIds: number[], cfg: HifdhConfig, today
     const startLines = plan?.start_lines ?? 0
     const lines = Math.min(TOTAL_LINES, startLines + (sum?.lines ?? 0))
     const group = plan?.group_id ? groupBy.get(plan.group_id) ?? null : null
-    const levelRow = levelBy.get(plan?.level_id ?? group?.level_id ?? -1) ?? null
+    const levelRow = levelBy.get(plan?.level_id ?? group?.level_id ?? classLevelBy.get(id) ?? -1) ?? null
     // Where the child really is comes from the surahs/ayahs recited (Nuh is juz 29 whatever the order);
     // the pace comparison below keeps using plain line counts.
     const firstJuz = levelRow ? layout.find((j) => j.juz >= Math.min(levelRow.juz_from, levelRow.juz_to) && j.juz <= Math.max(levelRow.juz_from, levelRow.juz_to))?.juz ?? null : null
@@ -362,6 +370,7 @@ export async function logLevel(db: Queryable, studentId: number, levelId: number
   let levelName: string | null = null
   let lvl = levelId
   if (!lvl && groupId) lvl = (await one<{ level_id: number | null }>('SELECT level_id FROM hifdh_groups WHERE id = $1', [groupId], db))?.level_id ?? null
+  if (!lvl) lvl = (await one<{ hifdh_level_id: number | null }>('SELECT c.hifdh_level_id FROM students s JOIN classes c ON c.id = s.class_id WHERE s.id = $1', [studentId], db))?.hifdh_level_id ?? null
   if (lvl) levelName = (await one<{ name: string }>('SELECT name FROM hifdh_levels WHERE id = $1', [lvl], db))?.name ?? null
   if (!lvl) return
   const last = await one<{ level_id: number | null }>('SELECT level_id FROM hifdh_level_log WHERE student_id = $1 ORDER BY started_on DESC, id DESC LIMIT 1', [studentId], db)

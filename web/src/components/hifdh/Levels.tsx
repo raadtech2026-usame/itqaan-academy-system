@@ -67,7 +67,7 @@ export function Levels({ canManage }: { canManage: boolean }) {
                   <div>{t('lv.mushaf', { a: pg.first, b: pg.last })}</div>
                   <div className="font-semibold text-charcoal-800">{durationText(t, l.duration)}</div>
                   <div>{daysText(l.days)}</div>
-                  {(l.groups > 0 || l.students > 0) && <div>{t('lv.usedBy', { g: l.groups, s: l.students })}</div>}
+                  {(l.classes > 0 || l.groups > 0 || l.students > 0) && <div>{t('lv.usedBy', { c: l.classes, g: l.groups, s: l.students })}</div>}
                 </div>
                 {canManage && (
                   <div className="mt-3 flex gap-2">

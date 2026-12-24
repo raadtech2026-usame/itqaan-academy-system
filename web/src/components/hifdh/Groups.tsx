@@ -41,6 +41,7 @@ export function Groups({ classId, canWrite }: { classId: string; canWrite: boole
 
   return (
     <div className="space-y-4">
+      <ClassLevel key={classId} classId={classId} canWrite={canWrite} onSaved={reload} />
       {canWrite && (
         <div className="flex justify-end">
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => setForm('new')}>{t('hg.new')}</Button>
@@ -57,6 +58,7 @@ export function Groups({ classId, canWrite }: { classId: string; canWrite: boole
                   <h3 className="font-heading text-lg font-bold text-charcoal-900">{g.name}</h3>
                   <div className="text-sm text-slate-600">
                     {g.level ? `${g.level.name} · ${g.level.juzFrom === g.level.juzTo ? juzLabel(g.level.juzFrom) : `${juzLabel(g.level.juzFrom)} → ${juzLabel(g.level.juzTo)}`}` : t('hg.noLevel')}
+                    {g.level && !g.levelId && <span className="text-xs text-slate-400"> · {t('hg.fromClass')}</span>}
                   </div>
                 </div>
                 <Badge tone="gray">{t('hg.membersN', { n: g.members })}</Badge>
@@ -100,6 +102,52 @@ export function Groups({ classId, canWrite }: { classId: string; canWrite: boole
   )
 }
 
+const levelLabel = (l: Level, juzLabel: (j: number) => string, t: ReturnType<typeof useT>['t']) =>
+  `${l.name} — ${l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`} · ${paceText(t, { min: l.dailyLines, max: l.dailyLinesMax })}`
+
+/** One level for every child of the class who has none of their own (or through a group). */
+function ClassLevel({ classId, canWrite, onSaved }: { classId: string; canWrite: boolean; onSaved: () => void }) {
+  const { t } = useT()
+  const toast = useToast()
+  const juzLabel = useJuzLabel()
+  const levels = useApi<Level[]>('/hifdh/levels')
+  const current = useApi<{ levelId: number | null }>('/hifdh/class-level', { classId })
+  const [picked, setPicked] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const saved = current.data?.levelId ? String(current.data.levelId) : ''
+  const value = picked ?? saved
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api.put('/hifdh/class-level', { classId: Number(classId), levelId: value ? Number(value) : null })
+      toast(t('hg.classLevelSaved'))
+      await current.reload()
+      setPicked(null)
+      onSaved()
+    } catch (e) {
+      toast((e as ApiError).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (current.error) return <ErrorState message={current.error.message} onRetry={current.reload} />
+  return (
+    <Card>
+      <Field label={t('hg.classLevel')} hint={t('hg.classLevelHint')}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select className="input" aria-label={t('hg.classLevel')} value={value} disabled={!canWrite || !levels.data || !current.data} onChange={(e) => setPicked(e.target.value)}>
+            <option value="">{t('hg.classLevelNone')}</option>
+            {levels.data?.map((l) => <option key={l.id} value={l.id}>{levelLabel(l, juzLabel, t)}</option>)}
+          </select>
+          {canWrite && <Button onClick={save} loading={busy} disabled={value === saved}>{t('common.save')}</Button>}
+        </div>
+      </Field>
+    </Card>
+  )
+}
+
 function GroupForm({ classId, group, onClose, onSaved }: { classId: string; group: Group | null; onClose: () => void; onSaved: () => void }) {
   const { t } = useT()
   const toast = useToast()
@@ -110,7 +158,9 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
   const [lines, setLines] = useState(toRangeText(group?.dailyLines, group?.dailyLinesMax))
   const [days, setDays] = useState<number[] | null>(group?.days ?? null)
   const [busy, setBusy] = useState(false)
-  const level = levels.data?.find((l) => String(l.id) === levelId)
+  const cls = useApi<{ levelId: number | null }>('/hifdh/class-level', { classId })
+  const classLevel = levels.data?.find((l) => l.id === cls.data?.levelId)
+  const level = levels.data?.find((l) => String(l.id) === levelId) ?? classLevel
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -146,12 +196,8 @@ function GroupForm({ classId, group, onClose, onSaved }: { classId: string; grou
         </Field>
         <Field label={t('hg.level')}>
           <select className="input" value={levelId} onChange={(e) => setLevelId(e.target.value)}>
-            <option value="">{t('hg.noLevel')}</option>
-            {levels.data?.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name} — {l.juzFrom === l.juzTo ? juzLabel(l.juzFrom) : `${juzLabel(l.juzFrom)} → ${juzLabel(l.juzTo)}`} · {paceText(t, { min: l.dailyLines, max: l.dailyLinesMax })}
-              </option>
-            ))}
+            <option value="">{classLevel ? t('hg.followClass', { name: classLevel.name }) : t('hg.noLevel')}</option>
+            {levels.data?.map((l) => <option key={l.id} value={l.id}>{levelLabel(l, juzLabel, t)}</option>)}
           </select>
         </Field>
         <Field label={t('hg.quotaOverride')} hint={level ? `${t('hg.quotaOverrideHint')} (${paceText(t, { min: level.dailyLines, max: level.dailyLinesMax })})` : t('hg.quotaOverrideHint')}>
