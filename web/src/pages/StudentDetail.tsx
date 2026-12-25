@@ -11,6 +11,7 @@ import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ageFrom, date, money, periodLabel, shortDate } from '../lib/format'
 import { useApi } from '../lib/hooks'
+import { formNumbers } from '@shared/constants'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { STATUS_COLORS } from '../lib/colors'
@@ -77,6 +78,7 @@ export default function StudentDetail() {
   const toast = useToast()
   const navigate = useNavigate()
   const cur = app?.currency ?? 'USD'
+  const nums = formNumbers(app?.hiddenSections ?? [])
   const { data: s, error, loading, reload } = useApi<Detail>(`/students/${id}`)
   const fields = useApi<EnrollmentField[]>(can('students.write') ? '/settings/enrollment-fields' : null)
   const [editOpen, setEditOpen] = useState(false)
@@ -193,7 +195,7 @@ export default function StudentDetail() {
           </Card>
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <Card title={`2. ${t('form.s2')}`}>
+            {nums.pickup && <Card title={`${nums.pickup}. ${t('form.s2')}`}>
               <dl className="grid gap-4 sm:grid-cols-2">
                 <Info label={t('form.pickupName')}>{s.pickup_name}</Info>
                 <Info label={t('form.pickupRelation')}>{s.pickup_relation}</Info>
@@ -203,15 +205,15 @@ export default function StudentDetail() {
                   {s.emergency_contact_phone && <span className="tabular block text-slate-500">{s.emergency_contact_phone}</span>}
                 </Info>
               </dl>
-            </Card>
-            <Card title={`3. ${t('form.s3')}`}>
+            </Card>}
+            {nums.learning && <Card title={`${nums.learning}. ${t('form.s3')}`}>
               <dl className="grid gap-4 sm:grid-cols-2">
                 <Info label={t('form.quranLevel')}>{s.quran_level}</Info>
                 <Info label={t('form.currentSurahs')}>{s.current_surahs}</Info>
                 <Info label={t('form.canReadQuran')}>{s.can_read_quran === null ? null : s.can_read_quran ? t('common.yes') : t('common.no')}</Info>
               </dl>
-            </Card>
-            <Card title={`4. ${t('form.s4')}`}>
+            </Card>}
+            {nums.character && <Card title={`${nums.character}. ${t('form.s4')}`}>
               <div className="mb-4 flex flex-wrap gap-1.5">
                 {(s.temperament ?? []).length ? s.temperament.map((k) => <Badge key={k} tone="burgundy">{t(`form.temp.${k}` as never)}</Badge>) : <span className="text-sm text-slate-400">—</span>}
               </div>
@@ -219,8 +221,8 @@ export default function StudentDetail() {
                 <Info label={t('form.likes')}>{s.likes}</Info>
                 <Info label={t('form.dislikes')}>{s.dislikes}</Info>
               </dl>
-            </Card>
-            <Card title={`6. ${t('form.s6')}`}>
+            </Card>}
+            {nums.other && <Card title={`${nums.other}. ${t('form.s6')}`}>
               {s.notes ? <p className="whitespace-pre-line text-sm text-charcoal-800">{s.notes}</p> : <p className="text-sm text-slate-400">—</p>}
               {fieldDefs.length > 0 && (
                 <dl className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -234,10 +236,10 @@ export default function StudentDetail() {
                   })}
                 </dl>
               )}
-            </Card>
+            </Card>}
           </div>
 
-          <Card title={`7. ${t('form.s7')}`}>
+          {nums.consent && <Card title={`${nums.consent}. ${t('form.s7')}`}>
             <div className="flex flex-wrap items-center gap-2">
               {s.consent_media ? (
                 <Badge tone="green" icon={<Camera className="h-3 w-3" />}>{t('form.mediaYes')}</Badge>
@@ -252,7 +254,7 @@ export default function StudentDetail() {
                 <Badge tone="amber">{t('form.notConfirmed')}</Badge>
               )}
             </div>
-          </Card>
+          </Card>}
 
           {s.invoices && (
             <Card

@@ -2,16 +2,18 @@ import { Building2, FormInput, Pencil, Plus, Settings as SettingsIcon, ShieldChe
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { EnrollmentField } from '../components/CustomFields'
 import { Alert, Badge, Button, Card, Field, Modal, PageHeader, Segmented, Spinner, Switch } from '../components/ui'
+import { FORM_SECTIONS, type FormSectionKey } from '@shared/constants'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/hooks'
-import { useT } from '../lib/i18n'
+import { useT, type TKey } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 
 interface AllSettings {
   school: { name: string; nameAr: string; tagline: string; phone: string; phoneAlt: string; address: string; hours: string; workingDays: number[] }
   fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; registrationDefault?: number; billingCycleDefault: 'monthly' | 'term'; dueDayOfMonth: number }
   permissions: { teacherCanViewGuardianContact: boolean; teacherCanViewMedicalNotes: boolean; teacherAttendanceEditDays: number }
+  enrollment: { hidden: FormSectionKey[] }
 }
 
 type Tab = 'school' | 'fees' | 'permissions' | 'fields'
@@ -56,7 +58,10 @@ export default function Settings() {
           ) : tab === 'permissions' ? (
             <PermissionsForm value={data.permissions} onSaved={reload} />
           ) : (
-            <FieldsManager />
+            <div className="space-y-6">
+              <SectionsForm value={data.enrollment} onSaved={reload} />
+              <FieldsManager />
+            </div>
           )}
         </div>
       </div>
@@ -176,6 +181,25 @@ function PermissionsForm({ value, onSaved }: { value: AllSettings['permissions']
         <Field label={t('settings.perm.days')} error={errors.teacherAttendanceEditDays} className="max-w-xs">
           <input type="number" min={0} max={60} className="input tabular" value={f.teacherAttendanceEditDays} onChange={(e) => setF({ ...f, teacherAttendanceEditDays: Number(e.target.value) })} />
         </Field>
+        <Button type="submit" loading={busy}>{t('common.save')}</Button>
+      </form>
+    </Card>
+  )
+}
+
+/** Which parts of the enrollment form this school uses. */
+function SectionsForm({ value, onSaved }: { value: AllSettings['enrollment']; onSaved: () => void }) {
+  const { t } = useT()
+  const [hidden, setHidden] = useState(value.hidden)
+  const { save, busy } = useSaver<AllSettings['enrollment']>('enrollment', onSaved)
+  useEffect(() => setHidden(value.hidden), [value])
+  return (
+    <Card title={t('settings.sections')} subtitle={t('settings.sectionsHelp')}>
+      <form onSubmit={(e) => { e.preventDefault(); save({ hidden }) }} className="space-y-4">
+        <Switch checked disabled onChange={() => {}} label={t('form.s1')} description={t('settings.sectionAlways')} />
+        {FORM_SECTIONS.map((k, i) => (
+          <Switch key={k} checked={!hidden.includes(k)} onChange={(on) => setHidden(on ? hidden.filter((x) => x !== k) : [...hidden, k])} label={t(`form.s${i + 2}` as TKey)} />
+        ))}
         <Button type="submit" loading={busy}>{t('common.save')}</Button>
       </form>
     </Card>

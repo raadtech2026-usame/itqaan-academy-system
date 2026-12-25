@@ -4,12 +4,13 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import rateLimit from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import { HEX_COLOR, OFFERED_MODULES, SCHOOL_CODE, type SchoolModule } from '../../../../shared/schools.js'
+import { FORM_SECTIONS } from '../../../../shared/constants.js'
+import { DEFAULT_SCHOOL_CODE, HEX_COLOR, OFFERED_MODULES, SCHOOL_CODE, SCHOOL_MODULES, type SchoolModule } from '../../../../shared/schools.js'
 import { config } from '../../config.js'
 import { badRequest, HttpError, notFound, unauthorized } from '../../lib/errors.js'
 import { platformPool, platformReady, reloadSchools, schoolRow } from '../../schools/registry.js'
 import { DUMMY_HASH, hashPassword, passwordSchema } from '../auth/routes.js'
-import { createSchool, listSchools, ownerLog, resetSchoolAdmin } from './service.js'
+import { createSchool, listSchools, ownerActivity, ownerLog, resetSchoolAdmin, setFormSections, setSchoolName } from './service.js'
 
 /**
  * The owner's panel: registers and looks after schools. Its accounts, cookie and signing key are separate from
@@ -116,7 +117,6 @@ platformRouter.post('/schools', async (req, res) => {
   res.status(201).json({ code: d.code, username: `${d.adminUsername}@${d.code}`, password })
 })
 
-/** The first school is not in the table, so none of the routes below can reach it. */
 function known(req: Request): string {
   const code = String(req.params.code)
   if (!schoolRow(code)) throw notFound('School')
@@ -125,7 +125,9 @@ function known(req: Request): string {
 
 platformRouter.put('/schools/:code', async (req, res) => {
   const code = known(req)
-  const d = z.object(look).parse(req.body)
+  const d = z.object({ ...look, modules: z.array(z.enum(SCHOOL_MODULES)).max(20).transform((m) => [...new Set(m)]) }).parse(req.body)
+  if (d.modules.includes('website') && code !== DEFAULT_SCHOOL_CODE) throw badRequest('The public website belongs to the first school only')
+  if (d.name !== schoolRow(code)!.name) await setSchoolName(code, d.name)
   await platformPool.query('UPDATE schools SET name=$2, modules=$3, color=$4, accent=$5, contact_name=$6, contact_phone=$7, updated_at=now() WHERE code=$1', [
     code, d.name, d.modules, d.color, d.accent, d.contactName, d.contactPhone,
   ])
@@ -153,6 +155,27 @@ platformRouter.put('/schools/:code/logo', async (req, res) => {
   await reloadSchools()
   await ownerLog(owners.get(req)!.id, 'school.logo', code)
   res.status(204).end()
+})
+
+/** Back to the built-in logo (the first school) or the badge with initials (the others). */
+platformRouter.delete('/schools/:code/logo', async (req, res) => {
+  const code = known(req)
+  await platformPool.query('UPDATE schools SET logo = NULL, logo_mime = NULL, updated_at = now() WHERE code = $1', [code])
+  await reloadSchools()
+  await ownerLog(owners.get(req)!.id, 'school.logo_removed', code)
+  res.status(204).end()
+})
+
+platformRouter.put('/schools/:code/form', async (req, res) => {
+  const code = known(req)
+  const { hidden } = z.object({ hidden: z.array(z.enum(FORM_SECTIONS)).max(FORM_SECTIONS.length) }).parse(req.body)
+  await setFormSections(code, hidden)
+  await ownerLog(owners.get(req)!.id, 'school.form', code)
+  res.status(204).end()
+})
+
+platformRouter.get('/activity', async (_req, res) => {
+  res.json(await ownerActivity())
 })
 
 platformRouter.post('/schools/:code/reset-admin', async (req, res) => {

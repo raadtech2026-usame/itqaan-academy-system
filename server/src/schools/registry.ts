@@ -46,7 +46,9 @@ export interface SchoolRow {
   contact_phone: string
   created_at: string
 }
-export const SCHOOL_COLUMNS = 'code, name, status, modules, color, accent, logo_version, contact_name, contact_phone, created_at'
+// The version only ever grows, so a logo's address is never reused; without a logo it counts as 0.
+export const SCHOOL_COLUMNS =
+  'code, name, status, modules, color, accent, CASE WHEN logo IS NULL THEN 0 ELSE logo_version END AS logo_version, contact_name, contact_phone, created_at'
 
 const rows = new Map<string, SchoolRow>()
 const open = new Map<string, Promise<School>>()
@@ -72,6 +74,11 @@ export async function reloadSchools() {
   for (const row of r.rows) rows.set(row.code, row)
 }
 
+export async function renameSchool(code: string, name: string) {
+  await platformPool.query('UPDATE schools SET name = $2, updated_at = now() WHERE code = $1 AND name <> $2', [code, name])
+  await reloadSchools()
+}
+
 /** Prepares the owner's database. The first school does not depend on it: if this fails, it keeps running. */
 export async function startPlatform() {
   if (!(await databaseExists(platformDb))) await defaultSchool.pool.query(`CREATE DATABASE ${ident(platformDb)}`)
@@ -81,7 +88,7 @@ export async function startPlatform() {
   ready = true
   // Bring every school's tables up to date. One that fails is closed on its own; the others carry on.
   for (const row of rows.values()) {
-    if (row.status !== 'creating') await openPool(row.code).catch((e) => console.error(`[school ${row.code}] could not be opened:`, (e as Error).message))
+    if (row.status !== 'creating' && row.code !== DEFAULT_SCHOOL_CODE) await openPool(row.code).catch((e) => console.error(`[school ${row.code}] could not be opened:`, (e as Error).message))
   }
 }
 
@@ -107,13 +114,22 @@ function openPool(code: string): Promise<School> {
   return p
 }
 
+const look = (r: SchoolRow) => ({ name: r.name, modules: r.modules, color: r.color, accent: r.accent, logoVersion: r.logo_version })
+const paused = () => new HttpError(401, 'school_paused', 'This school\'s account is paused. Contact the system owner.')
+
 /** A school ready for use, with its current name, look and modules. */
 export async function getSchool(code: string, allowPaused = false): Promise<School> {
-  if (code === DEFAULT_SCHOOL_CODE) return defaultSchool
+  if (code === DEFAULT_SCHOOL_CODE) {
+    // Without the owner's list the first school simply runs as it always has.
+    const own = rows.get(code)
+    if (!own) return defaultSchool
+    if (own.status === 'paused' && !allowPaused) throw paused()
+    return { ...defaultSchool, ...look(own) }
+  }
   if (!ready) throw new HttpError(503, 'starting', 'The system is starting. Please try again in a moment.')
   const row = rows.get(code)
   if (!row || row.status === 'creating') throw new HttpError(401, 'unauthorized', 'Please sign in again.')
-  if (row.status === 'paused' && !allowPaused) throw new HttpError(401, 'school_paused', 'This school\'s account is paused. Contact the system owner.')
+  if (row.status === 'paused' && !allowPaused) throw paused()
   let base: School
   try {
     base = await openPool(code)
@@ -121,7 +137,7 @@ export async function getSchool(code: string, allowPaused = false): Promise<Scho
     console.error(`[school ${code}] could not be opened:`, (e as Error).message)
     throw new HttpError(503, 'school_unavailable', 'This school is temporarily unavailable. Please try again shortly.')
   }
-  return { ...base, name: row.name, modules: row.modules, color: row.color, accent: row.accent, logoVersion: row.logo_version }
+  return { ...base, ...look(row) }
 }
 
 /** Makes the login and the empty database of a new school. */

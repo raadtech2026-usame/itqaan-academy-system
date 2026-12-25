@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { many, one, pool, type Queryable } from '../../db.js'
 import { DEFAULT_EXAM_DAY, DEFAULT_EXAM_PARTS, DEFAULT_MARKS, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz } from '../../../../shared/hifdh.js'
+import { FORM_SECTIONS } from '../../../../shared/constants.js'
 import { money } from '../../lib/validate.js'
 
 /** Each settings key has a schema + defaults. Adding a module? Add its key here. */
@@ -31,6 +32,8 @@ export const settingsSchemas = {
     teacherCanViewMedicalNotes: z.boolean(),
     teacherAttendanceEditDays: z.coerce.number().int().min(0).max(60),
   }),
+  /** Parts of the enrollment form this school does not use. What was saved in them before is kept. */
+  enrollment: z.object({ hidden: z.array(z.enum(FORM_SECTIONS)).max(FORM_SECTIONS.length).transform((h) => [...new Set(h)]) }),
   /** Qur'an memorisation rules (Jadwalka Xifdinta): pace table, schedule days, juz order. */
   hifdh: z.object({
     pace: z
@@ -105,6 +108,7 @@ export const settingsDefaults: Settings = {
     teacherCanViewMedicalNotes: true,
     teacherAttendanceEditDays: 7,
   },
+  enrollment: { hidden: [] },
   hifdh: {
     pace: DEFAULT_PACE,
     newDays: DEFAULT_NEW_DAYS,

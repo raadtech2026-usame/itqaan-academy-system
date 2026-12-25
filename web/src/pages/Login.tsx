@@ -23,7 +23,7 @@ export default function Login() {
     api
       .get<SchoolInfo>('/settings/public', { school: brand.code })
       .then((s) => {
-        applyBrand(s.brand.isDefault ? null : { ...s.brand, name: s.name, nameAr: s.nameAr })
+        applyBrand({ ...s.brand, name: s.name, nameAr: s.nameAr })
         setSchool(s)
       })
       .catch(() => {})

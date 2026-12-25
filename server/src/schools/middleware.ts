@@ -17,7 +17,7 @@ export const schoolContext: RequestHandler = async (req, _res, next) => {
   if (p === '/settings/public') {
     const code = String(req.query.school ?? '')
     const known = schoolRow(code)?.status === 'active'
-    return inSchool(known ? await getSchool(code) : defaultSchool, next)
+    return inSchool(await getSchool(known ? code : DEFAULT_SCHOOL_CODE, true), next)
   }
   const session = readSession(req)
   // Sessions from before there were several schools carry no school: they are the first school's.

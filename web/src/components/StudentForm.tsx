@@ -1,7 +1,8 @@
 import { Baby, BookOpenText, Camera, ClipboardList, Copy, HeartPulse, ShieldCheck, Smile, UserRoundCheck, Users, Video } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
-import { TEMPERAMENTS, type Temperament } from '@shared/constants'
+import { formNumbers, TEMPERAMENTS, type Temperament } from '@shared/constants'
+import { useAuth } from '../lib/auth'
 import { todayISO } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { CustomFieldInput, type EnrollmentField } from './CustomFields'
@@ -210,17 +211,17 @@ function FamilyLink({ value, onChange, mode }: { value: StudentFormState; onChan
   )
 }
 
-/** The paper-form sections 1–7. `prefix` maps server error keys (e.g. "student."). */
-export function StudentFormSections({ value, onChange, errors, classes, fields, mode, startIndex = 1 }: {
+/** The paper-form sections 1–7, without those the school left out. `prefix` maps server error keys (e.g. "student."). */
+export function StudentFormSections({ value, onChange, errors, classes, fields, mode }: {
   value: StudentFormState
   onChange: (v: StudentFormState) => void
   errors: Record<string, string>
   classes: { id: number; name: string; age_range?: string | null; student_count?: number; capacity?: number | null }[]
   fields: EnrollmentField[]
   mode: 'enroll' | 'edit'
-  startIndex?: number
 }) {
   const { t, lang } = useT()
+  const nums = formNumbers(useAuth().app?.hiddenSections ?? [])
   const set = <K extends keyof StudentFormState>(k: K, v: StudentFormState[K]) => onChange({ ...value, [k]: v })
   const err = (k: string) => errors[`student.${k}`] ?? errors[k]
   const cls = (k: string) => `input ${err(k) ? 'input-error' : ''}`
@@ -229,7 +230,7 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
   return (
     <div className="space-y-5">
       {/* §1 */}
-      <FormSection id="s1" n={startIndex} icon={<Baby className="h-[18px] w-[18px]" />} title={t('form.s1')}>
+      <FormSection id="s1" n={1} icon={<Baby className="h-[18px] w-[18px]" />} title={t('form.s1')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('form.childName')} required error={err('fullName')} className="sm:col-span-2">
             <input className={cls('fullName')} value={value.fullName} onChange={(e) => set('fullName', e.target.value)} placeholder="Fadumo Ali Nur" autoFocus={mode === 'enroll'} />
@@ -276,7 +277,7 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
       </FormSection>
 
       {/* §2 */}
-      <FormSection id="s2" n={startIndex + 1} icon={<UserRoundCheck className="h-[18px] w-[18px]" />} title={t('form.s2')}>
+      {nums.pickup && <FormSection id="s2" n={nums.pickup} icon={<UserRoundCheck className="h-[18px] w-[18px]" />} title={t('form.s2')}>
         <div className="mb-4 flex justify-end">
           <button
             type="button"
@@ -305,10 +306,10 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             <input type="tel" inputMode="tel" className={`${cls('emergencyContactPhone')} tabular`} value={value.emergencyContactPhone} onChange={(e) => set('emergencyContactPhone', e.target.value)} />
           </Field>
         </div>
-      </FormSection>
+      </FormSection>}
 
       {/* §3 */}
-      <FormSection id="s3" n={startIndex + 2} icon={<BookOpenText className="h-[18px] w-[18px]" />} title={t('form.s3')}>
+      {nums.learning && <FormSection id="s3" n={nums.learning} icon={<BookOpenText className="h-[18px] w-[18px]" />} title={t('form.s3')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('form.quranLevel')}>
             <input className="input" list="quran-levels" value={value.quranLevel} onChange={(e) => set('quranLevel', e.target.value)} />
@@ -325,10 +326,10 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             />
           </Field>
         </div>
-      </FormSection>
+      </FormSection>}
 
       {/* §4 */}
-      <FormSection id="s4" n={startIndex + 3} icon={<Smile className="h-[18px] w-[18px]" />} title={t('form.s4')}>
+      {nums.character && <FormSection id="s4" n={nums.character} icon={<Smile className="h-[18px] w-[18px]" />} title={t('form.s4')}>
         <Field label={t('form.temperament')}>
           <div className="flex flex-wrap gap-2">
             {TEMPERAMENTS.map((k) => {
@@ -355,10 +356,10 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             <textarea rows={2} className="input" value={value.dislikes} onChange={(e) => set('dislikes', e.target.value)} />
           </Field>
         </div>
-      </FormSection>
+      </FormSection>}
 
       {/* §5 */}
-      <FormSection id="s5" n={startIndex + 4} icon={<HeartPulse className="h-[18px] w-[18px]" />} title={t('form.s5')}>
+      {nums.health && <FormSection id="s5" n={nums.health} icon={<HeartPulse className="h-[18px] w-[18px]" />} title={t('form.s5')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('form.illness')}>
             <textarea rows={2} className="input" value={value.medicalNotes} onChange={(e) => set('medicalNotes', e.target.value)} />
@@ -373,10 +374,10 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             <textarea rows={2} className="input" value={value.allergies} onChange={(e) => set('allergies', e.target.value)} />
           </Field>
         </div>
-      </FormSection>
+      </FormSection>}
 
       {/* §6 */}
-      <FormSection id="s6" n={startIndex + 5} icon={<ClipboardList className="h-[18px] w-[18px]" />} title={t('form.s6')}>
+      {nums.other && <FormSection id="s6" n={nums.other} icon={<ClipboardList className="h-[18px] w-[18px]" />} title={t('form.s6')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('form.parentNotes')} className="sm:col-span-2">
             <textarea rows={3} className="input" value={value.notes} onChange={(e) => set('notes', e.target.value)} />
@@ -387,10 +388,10 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             </Field>
           ))}
         </div>
-      </FormSection>
+      </FormSection>}
 
       {/* §7 */}
-      <FormSection id="s7" n={startIndex + 6} icon={<ShieldCheck className="h-[18px] w-[18px]" />} title={t('form.s7')}>
+      {nums.consent && <FormSection id="s7" n={nums.consent} icon={<ShieldCheck className="h-[18px] w-[18px]" />} title={t('form.s7')}>
         <div className="space-y-2.5">
           <Check checked={value.consentInfoAccurate} onChange={(v) => set('consentInfoAccurate', v)} error={err('consentInfoAccurate')}>{t('form.c1')}</Check>
           <Check checked={value.consentNotifyChanges} onChange={(v) => set('consentNotifyChanges', v)} error={err('consentNotifyChanges')}>{t('form.c2')}</Check>
@@ -416,7 +417,7 @@ export function StudentFormSections({ value, onChange, errors, classes, fields, 
             <input type="date" className="input" value={value.signedOn} max={todayISO()} onChange={(e) => set('signedOn', e.target.value)} />
           </Field>
         </div>
-      </FormSection>
+      </FormSection>}
     </div>
   )
 }

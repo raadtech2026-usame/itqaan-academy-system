@@ -6,6 +6,7 @@ import { isApp, saveFile } from './app'
 import { accentRgb, brand, logoUrl, primaryDarkRgb, primaryRgb } from './brand'
 import type { AppSettings } from './auth'
 import { date as fmtDate, money } from './format'
+import { formNumbers } from '@shared/constants'
 import type { TKey } from './i18n'
 
 // jspdf-autotable's package "exports" points bundlers at its UMD/CommonJS build, so the default
@@ -447,6 +448,7 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
   const s = await api.get<StudentDetailForPdf>(`/students/${studentId}`)
   const cur = app?.currency ?? 'USD'
   const yesNo = (v: boolean | null) => (v === null ? '-' : v ? t('common.yes') : t('common.no'))
+  const nums = formNumbers(app?.hiddenSections ?? [])
   const pdf = await PdfReport.create({
     app,
     title: `${t('enroll.title')} - ${s.full_name}`,
@@ -465,39 +467,49 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
     [t('enroll.address'), s.address],
   ])
 
-  pdf.section(`2. ${t('form.s2')}`)
-  pdf.fields([
-    [t('form.pickupName'), s.pickup_name],
-    [t('form.pickupRelation'), s.pickup_relation],
-    [t('form.pickupPhone'), s.pickup_phone],
-    [t('form.emergencyName'), [s.emergency_contact_name, s.emergency_contact_phone].filter(Boolean).join('  -  ')],
-  ])
+  if (nums.pickup) {
+    pdf.section(`${nums.pickup}. ${t('form.s2')}`)
+    pdf.fields([
+      [t('form.pickupName'), s.pickup_name],
+      [t('form.pickupRelation'), s.pickup_relation],
+      [t('form.pickupPhone'), s.pickup_phone],
+      [t('form.emergencyName'), [s.emergency_contact_name, s.emergency_contact_phone].filter(Boolean).join('  -  ')],
+    ])
+  }
 
-  pdf.section(`3. ${t('form.s3')}`)
-  pdf.fields([
-    [t('form.quranLevel'), s.quran_level],
-    [t('form.currentSurahs'), s.current_surahs],
-    [t('form.canReadQuran'), yesNo(s.can_read_quran)],
-  ])
+  if (nums.learning) {
+    pdf.section(`${nums.learning}. ${t('form.s3')}`)
+    pdf.fields([
+      [t('form.quranLevel'), s.quran_level],
+      [t('form.currentSurahs'), s.current_surahs],
+      [t('form.canReadQuran'), yesNo(s.can_read_quran)],
+    ])
+  }
 
-  pdf.section(`4. ${t('form.s4')}`)
-  pdf.fields([
-    [t('form.temperament'), (s.temperament ?? []).map((k) => t(`form.temp.${k}` as TKey)).join(', ')],
-    ['', ''],
-    [t('form.likes'), s.likes],
-    [t('form.dislikes'), s.dislikes],
-  ])
+  if (nums.character) {
+    pdf.section(`${nums.character}. ${t('form.s4')}`)
+    pdf.fields([
+      [t('form.temperament'), (s.temperament ?? []).map((k) => t(`form.temp.${k}` as TKey)).join(', ')],
+      ['', ''],
+      [t('form.likes'), s.likes],
+      [t('form.dislikes'), s.dislikes],
+    ])
+  }
 
-  pdf.section(`5. ${t('form.s5')}`)
-  pdf.fields([
-    [t('form.illness'), s.medical_notes],
-    [t('form.medication'), s.regular_medication],
-    [t('form.avoid'), s.things_to_avoid],
-    [t('form.allergies'), s.allergies],
-  ])
+  if (nums.health) {
+    pdf.section(`${nums.health}. ${t('form.s5')}`)
+    pdf.fields([
+      [t('form.illness'), s.medical_notes],
+      [t('form.medication'), s.regular_medication],
+      [t('form.avoid'), s.things_to_avoid],
+      [t('form.allergies'), s.allergies],
+    ])
+  }
 
-  pdf.section(`6. ${t('form.s6')}`)
-  pdf.paragraph(s.notes || '-', 9.5)
+  if (nums.other) {
+    pdf.section(`${nums.other}. ${t('form.s6')}`)
+    pdf.paragraph(s.notes || '-', 9.5)
+  }
 
   if (s.feePlan) {
     const p = s.feePlan
@@ -510,16 +522,18 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
     pdf.table(['', '', t('fees.amount')], rows, { align: ['left', 'left', 'right'], fontSize: 9 })
   }
 
-  pdf.section(`7. ${t('form.s7')}`)
-  pdf.checkbox(s.consent_info_accurate, t('form.c1'))
-  pdf.checkbox(s.consent_notify_changes, t('form.c2'))
-  pdf.checkbox(s.consent_data_use, t('form.c3'))
-  pdf.checkbox(s.consent_media, `${t('form.media')}, ${t('form.mediaSub')}`)
-  pdf.y += 2
-  pdf.fields([
-    [t('form.signedBy'), s.signed_by],
-    [t('form.signedOn'), s.signed_on ? fmtDate(s.signed_on, 'so') : null],
-  ])
+  if (nums.consent) {
+    pdf.section(`${nums.consent}. ${t('form.s7')}`)
+    pdf.checkbox(s.consent_info_accurate, t('form.c1'))
+    pdf.checkbox(s.consent_notify_changes, t('form.c2'))
+    pdf.checkbox(s.consent_data_use, t('form.c3'))
+    pdf.checkbox(s.consent_media, `${t('form.media')}, ${t('form.mediaSub')}`)
+    pdf.y += 2
+    pdf.fields([
+      [t('form.signedBy'), s.signed_by],
+      [t('form.signedOn'), s.signed_on ? fmtDate(s.signed_on, 'so') : null],
+    ])
+  }
   // Handwritten signatures on the printed copy.
   pdf.signatures([t('print.parentSign'), t('print.schoolSign'), t('print.stamp')])
 

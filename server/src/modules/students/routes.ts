@@ -11,7 +11,7 @@ import { assertClassAccess, classScope } from '../auth/scope.js'
 import { can, seesAllClasses } from '../auth/permissions.js'
 import { createInvoiceForStudent, feePlanSchema, getFeePlan, periodSchema, recordPayment, upsertFeePlan } from '../fees/service.js'
 import { getSetting, listEnrollmentFields, validateCustomFields } from '../settings/service.js'
-import { TEMPERAMENTS } from '../../../../shared/constants.js'
+import { TEMPERAMENTS, type FormSectionKey } from '../../../../shared/constants.js'
 import { upsertGuardian } from '../guardians/service.js'
 
 export const studentsRouter = Router()
@@ -93,16 +93,20 @@ const PROFILE_COLUMNS = [
   ['signedOn', 'signed_on'],
 ] as const satisfies readonly (readonly [keyof StudentInput, string])[]
 
+/** Which saved columns belong to each part of the form that a school can leave out. */
+const SECTION_COLUMNS: Record<FormSectionKey, string[]> = {
+  pickup: ['pickup_name', 'pickup_relation', 'pickup_phone', 'emergency_contact_name', 'emergency_contact_phone'],
+  learning: ['quran_level', 'current_surahs', 'can_read_quran'],
+  character: ['temperament', 'likes', 'dislikes'],
+  health: ['medical_notes', 'regular_medication', 'things_to_avoid', 'allergies'],
+  other: ['notes', 'custom_fields'],
+  consent: ['consent_info_accurate', 'consent_notify_changes', 'consent_data_use', 'consent_media', 'signed_by', 'signed_on'],
+}
+
 const profileValues = (s: StudentInput) => PROFILE_COLUMNS.map(([k]) => s[k])
 
 const enrollSchema = z.object({
-  // Section 7 of the paper form must be confirmed and signed at enrollment.
-  student: studentSchema.superRefine((s, ctx) => {
-    const need = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message })
-    if (!s.consentInfoAccurate) need('consentInfoAccurate', 'The parent must confirm the information is correct')
-    if (!s.consentNotifyChanges) need('consentNotifyChanges', 'The parent must agree to report changes')
-    if (!s.consentDataUse) need('consentDataUse', 'The parent must agree to the use of this information')
-  }),
+  student: studentSchema,
   feePlan: feePlanSchema,
   /** One-time registration fee (Lacagta Diiwaangelinta), billed on the first invoice. 0 = none. */
   registrationFee: z.coerce.number().finite().min(0).max(1_000_000).default(0),
@@ -117,6 +121,15 @@ const enrollSchema = z.object({
     })
     .optional(),
 })
+
+/** The parent's confirmation (section 7 of the paper form) is needed at enrollment, where the school uses it. */
+function assertConsent(s: StudentInput) {
+  const fields: Record<string, string> = {}
+  if (!s.consentInfoAccurate) fields['student.consentInfoAccurate'] = 'The parent must confirm the information is correct'
+  if (!s.consentNotifyChanges) fields['student.consentNotifyChanges'] = 'The parent must agree to report changes'
+  if (!s.consentDataUse) fields['student.consentDataUse'] = 'The parent must agree to the use of this information'
+  if (Object.keys(fields).length) throw badRequest('The parent has not confirmed the form', { fields })
+}
 
 async function nextAdmissionNo(db: Queryable) {
   const r = await one<{ n: number }>(`SELECT nextval('admission_no_seq')::int AS n`, [], db)
@@ -153,13 +166,15 @@ async function assertStudentClass(user: SessionUser, classId: number | null, db:
 // The fee plan and first invoice are part of enrolling; taking money at the desk needs the fees permission.
 studentsRouter.post('/enroll', requirePermission('students.write'), async (req, res) => {
   const d = enrollSchema.parse(req.body)
+  const { hidden } = await getSetting('enrollment')
+  if (!hidden.includes('consent')) assertConsent(d.student)
   // A school without the finance part never bills anyone.
   if (!currentSchool().modules.includes('finance')) Object.assign(d, { invoice: { create: false }, registrationFee: 0, payment: undefined })
   if (d.payment && d.payment.amount > 0 && !can(req.user!, 'fees.write')) throw forbidden('You are not allowed to record payments')
   const result = await tx(async (c) => {
     await assertStudentClass(req.user!, d.student.classId, c)
     const cls = await assertActiveClass(c, d.student.classId)
-    const customFields = await checkCustomFields(d.student.customFields, c)
+    const customFields = hidden.includes('other') ? {} : await checkCustomFields(d.student.customFields, c)
     const admissionNo = await nextAdmissionNo(c)
     const s = d.student
     // Parent details live on the family (guardian) record; triggers copy them onto the child.
@@ -171,7 +186,8 @@ studentsRouter.post('/enroll', requirePermission('students.write'), async (req, 
       [
         admissionNo, s.fullName, s.gender, s.dateOfBirth, s.classId, s.enrollmentDate ?? todayISO(), guardianId,
         s.medicalNotes, s.notes, JSON.stringify(customFields), req.user!.id,
-        ...profileValues({ ...s, signedBy: s.signedBy ?? s.guardianName, signedOn: s.signedOn ?? todayISO() }),
+        // Without the confirmation part nobody signed anything, so no signature is written.
+        ...profileValues(hidden.includes('consent') ? { ...s, signedBy: null, signedOn: null } : { ...s, signedBy: s.signedBy ?? s.guardianName, signedOn: s.signedOn ?? todayISO() }),
       ],
       c,
     )
@@ -376,14 +392,15 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
   const id = parseId(req.params.id)
   const s = studentSchema.parse(req.body)
   const row = await tx(async (c) => {
-    const existing = await one('SELECT class_id, guardian_id FROM students WHERE id = $1', [id], c)
+    const existing = await one('SELECT * FROM students WHERE id = $1', [id], c)
     if (!existing) throw notFound('Student')
     await assertStudentClass(req.user!, existing.class_id, c)
     if (existing.class_id !== s.classId) {
       await assertStudentClass(req.user!, s.classId, c)
       await assertActiveClass(c, s.classId)
     }
-    const customFields = await checkCustomFields(s.customFields, c)
+    const { hidden } = await getSetting('enrollment', c)
+    const customFields = hidden.includes('other') ? {} : await checkCustomFields(s.customFields, c)
     // Editing the parent here updates the family record, so every sibling shows the same details.
     const guardianId = await upsertGuardian(c, { ...s, guardianId: s.guardianId ?? existing.guardian_id })
     const r = await one(
@@ -398,6 +415,12 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
       ],
       c,
     )
+    // Parts this school left out are not on the form, so what they held stays as it was.
+    const keep = hidden.flatMap((k) => SECTION_COLUMNS[k])
+    if (keep.length) {
+      const val = (col: string) => (col === 'custom_fields' ? JSON.stringify(existing[col]) : existing[col])
+      await c.query(`UPDATE students SET ${keep.map((col, i) => `${col}=$${i + 2}`).join(', ')} WHERE id=$1`, [id, ...keep.map(val)])
+    }
     // A family left without children (child moved to another parent) is removed.
     if (existing.guardian_id !== guardianId) {
       await c.query('DELETE FROM guardians g WHERE g.id = $1 AND NOT EXISTS (SELECT 1 FROM students WHERE guardian_id = g.id)', [existing.guardian_id])
@@ -411,7 +434,7 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
 studentsRouter.patch('/:id/status', requirePermission('students.write'), async (req, res) => {
   const id = parseId(req.params.id)
   const { status } = z.object({ status: z.enum(['active', 'inactive', 'graduated', 'withdrawn']) }).parse(req.body)
-  const cur = await one<{ class_id: number | null }>('SELECT class_id FROM students WHERE id = ', [id])
+  const cur = await one<{ class_id: number | null }>('SELECT class_id FROM students WHERE id = $1', [id])
   if (!cur) throw notFound('Student')
   await assertStudentClass(req.user!, cur.class_id, pool)
   const r = await one('UPDATE students SET status=$1, updated_at=now() WHERE id=$2 RETURNING full_name', [status, id])

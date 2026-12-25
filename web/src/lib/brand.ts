@@ -46,7 +46,7 @@ export function applyBrand(b: Brand | null) {
   document.title = `${brand.name} — Nidaamka Maamulka`
   document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((l) => { l.href = logoUrl() })
   try {
-    if (isDefaultSchool()) localStorage.removeItem(KEY)
+    if (isDefaultSchool() && !brand.color && !brand.accent && !brand.logo) localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, JSON.stringify(brand))
   } catch {
     /* storage unavailable */

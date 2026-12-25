@@ -67,6 +67,29 @@ const lg = (await N('GET', '/settings/app')).data.brand.logo; ok((await client()
 const w = (await I('POST', '/website/media', { data: 'data:image/jpeg;base64,' + jpg })); ok(w.status === 201, 'Itqaan website uploads still work')
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(3e6)]); const v = await I('POST', '/website/media/video', null, { body: mp4, headers: { 'Content-Type': 'video/mp4' } }); ok(v.status === 201, 'Itqaan website video still uploads')
 ok((await client()('GET', '/public/website')).data.content.brand.name === 'ITQAAN ACADEMY', 'itqaanacademy.com still gets its content')
+// parts of the enrollment form
+const sid = ne.data.student.id, base = kid(nc[0].id, 'Arday Nuur').student
+ok((await N('PUT', `/students/${sid}`, { ...base, allergies: 'Lows', signedBy: 'Waalid', signedOn: '2026-12-01', temperament: ['calm'], notes: 'Hore' })).status === 200, 'a student is edited with every part on')
+const before = (await N('GET', `/students/${sid}`)).data
+const sec = (hidden) => N('PUT', '/settings/enrollment', { hidden })
+ok((await sec(['child'])).status === 400, 'the child part cannot be left out')
+ok((await sec(['pickup', 'learning', 'character', 'health', 'other', 'consent'])).status === 200 && (await N('GET', '/settings/app')).data.hiddenSections.length === 6, 'a school leaves parts of the form out')
+ok((await I('GET', '/settings/app')).data.hiddenSections.length === 0, "Itqaan's form keeps every part")
+const bare = { fullName: 'Arday Labaad', gender: 'male', classId: nc[0].id, guardianName: 'Waalid', guardianPhone: '+252 615 777 888' }
+const e2 = await N('POST', '/students/enroll', { student: bare, feePlan: { tuitionAmount: 10 } })
+ok(e2.status === 201 && e2.data.student.signed_by === null && !e2.data.student.consent_data_use, 'enrolls without them, and writes no signature nobody gave')
+ok((await N('PUT', `/students/${sid}`, { ...bare, fullName: 'Arday Nuur' })).status === 200, 'editing works without them')
+const after = (await N('GET', `/students/${sid}`)).data
+ok(['allergies', 'signed_by', 'signed_on', 'temperament', 'notes', 'consent_data_use', 'custom_fields'].every((k) => JSON.stringify(after[k]) === JSON.stringify(before[k])) && after.allergies === 'Lows', 'what those parts held is not lost')
+const refused = await I('POST', '/students/enroll', { student: { ...bare, classId: (await I('GET', '/classes')).data[0].id }, feePlan: { tuitionAmount: 10 } })
+ok(refused.status === 400 && Object.keys(refused.data.error.details.fields).length === 3, 'Itqaan still needs the parent to confirm')
+ok((await sec([])).status === 200, 'the parts come back')
+ok((await N('PATCH', `/students/${e2.data.student.id}/status`, { status: 'withdrawn' })).status === 200, "a student's status changes")
+// one name everywhere
+const nSchool = (await N('GET', '/settings')).data.school, row = async () => (await P('GET', '/platform/schools')).data.find((x) => x.code === 'alnuur')
+await N('PUT', '/settings/school', { ...nSchool, name: 'Machadka Nuur' }); ok((await row()).name === 'Machadka Nuur', "the owner's list follows the school's own name")
+const rw = await row(); await P('PUT', '/platform/schools/alnuur', { name: 'Madrasatu alnuur', modules: rw.modules, color: rw.color, accent: rw.accent, contactName: '', contactPhone: '' })
+const nSchool2 = (await N('GET', '/settings')).data.school; ok(nSchool2.name === 'Madrasatu alnuur' && nSchool2.nameAr === nSchool.nameAr, 'and the school follows the owner, keeping the rest')
 // database level
 const dbs = new pg.Client('postgres://itqaan:itqaan@localhost:5434/ms_test'); await dbs.connect()
 const { createHmac } = await import('node:crypto'), dpw = createHmac('sha256', SECRET).update('school-db:alnuur').digest('hex')
@@ -76,7 +99,22 @@ ok(await tryDb('ms_test_s_alnuur') === 'open' && (await Promise.all(['ms_test', 
 await P('PUT', '/platform/schools/alnuur/status', { status: 'paused' })
 ok((await N('GET', '/students')).status === 401 && (await client()('POST', '/auth/login', { username: 'admin@alnuur', password: 'Tijaabo2026nur' })).status === 401 && (await U('GET', '/students')).status === 200, 'pausing one school closes only that one')
 await P('PUT', '/platform/schools/alnuur/status', { status: 'active' }); ok((await N('GET', '/students')).status === 200, 'and it opens again with everything in place')
-ok((await P('PUT', '/platform/schools/itqaan/status', { status: 'paused' })).status === 404 && (await P('POST', '/platform/schools/itqaan/reset-admin')).status === 404, 'the owner panel cannot pause or change Itqaan')
+const l0 = (await P('GET', '/platform/schools')).data
+// the first school is managed like the others, and stays itself until then
+const q0 = l0.find((x) => x.code === 'itqaan'), look = { name: q0.name, modules: q0.modules, color: null, accent: null, contactName: '', contactPhone: '' }
+ok(l0[0] === q0 && q0.modules.length === 7 && q0.color === null && q0.logo_version === 0 && q0.counts.admin === il.data.user.username, 'Itqaan is on the list, first, exactly as it was')
+ok((await P('PUT', '/platform/schools/itqaan', { ...look, name: 'Itqaan Cusub', color: '#1d4ed8', modules: look.modules.filter((m) => m !== 'transport') })).status === 204, 'the owner changes Itqaan')
+const iNew = (await I('GET', '/settings/app')).data
+ok(iNew.school.name === 'Itqaan Cusub' && iNew.brand.color === '#1d4ed8' && iNew.modules.length === 6 && iNew.modules.includes('website') && iNew.school.phone === iSettings.school.phone, 'Itqaan shows it, with everything else kept')
+ok((await client()('GET', '/settings/public')).data.brand.color === '#1d4ed8', 'and so does its sign-in page')
+ok((await P('PUT', '/platform/schools/alnuur', { ...look, name: 'Madrasatu alnuur' })).status === 400, 'no other school can be given the public website')
+ok((await P('PUT', '/platform/schools/itqaan/logo', { data: 'data:image/jpeg;base64,' + jpg })).status === 204 && (await I('GET', '/settings/app')).data.brand.logo && (await P('DELETE', '/platform/schools/itqaan/logo')).status === 204 && (await I('GET', '/settings/app')).data.brand.logo === null, 'its logo can be changed and brought back')
+await P('PUT', '/platform/schools/itqaan', look); ok(JSON.stringify((await I('GET', '/settings/app')).data) === JSON.stringify(iSettings), 'put back, Itqaan is exactly as before')
+await P('PUT', '/platform/schools/itqaan/status', { status: 'paused' })
+ok((await I('GET', '/students')).status === 401 && (await client()('GET', '/public/website')).status === 200 && (await client()('GET', '/settings/public')).status === 200 && (await N('GET', '/students')).status === 200, 'pausing Itqaan closes its system only: its website and the other schools carry on')
+await P('PUT', '/platform/schools/itqaan/status', { status: 'active' }); ok(JSON.stringify((await I('GET', '/students')).data) === JSON.stringify(iStudents), 'and it opens again with everything in place')
+ok((await P('PUT', '/platform/schools/alnuur/form', { hidden: ['health'] })).status === 204 && (await N('GET', '/settings/app')).data.hiddenSections.join() === 'health' && (await P('GET', '/platform/schools')).data[1].counts.hidden_sections.join() === 'health', 'the owner leaves out a part of the form')
+ok((await P('GET', '/platform/activity')).data[0].action === 'school.form' && (await I('GET', '/platform/activity')).status === 401, 'what the owner did is listed, for the owner only')
 const rs = await P('POST', '/platform/schools/ubax/reset-admin'); ok((await client()('POST', '/auth/login', { username: rs.data.username, password: rs.data.password })).status === 200 && (await U('GET', '/students')).status === 401, "owner resets a school administrator's password")
 const list = (await P('GET', '/platform/schools')).data; ok(list.length === 3 && !JSON.stringify(list).includes('Arday') && list[1].counts.students === 1, 'the owner sees counts, never names')
 // a broken school must not hurt the others

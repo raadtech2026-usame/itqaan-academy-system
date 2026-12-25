@@ -173,3 +173,13 @@ export function effectivePermissions(role: Role, custom: readonly string[] | nul
 export function hasPermission(perms: readonly Permission[] | '*', p: Permission): boolean {
   return perms === '*' || perms.includes(p)
 }
+
+/** Parts of the enrollment form a school can leave out. The child, parent and class always stay. */
+export const FORM_SECTIONS = ['pickup', 'learning', 'character', 'health', 'other', 'consent'] as const
+export type FormSectionKey = (typeof FORM_SECTIONS)[number]
+
+/** Number each part carries on the form (1 = the child); parts left out have none. */
+export function formNumbers(hidden: readonly FormSectionKey[]): Partial<Record<FormSectionKey | 'child' | 'fees', number>> {
+  const shown = ['child', ...FORM_SECTIONS.filter((k) => !hidden.includes(k)), 'fees'] as const
+  return Object.fromEntries(shown.map((k, i) => [k, i + 1]))
+}

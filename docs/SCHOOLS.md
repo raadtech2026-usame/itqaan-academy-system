@@ -19,8 +19,13 @@ The last two kinds are made by the app itself. No new environment variables are 
 
 ## The owner's panel (`/owner`)
 
-Registers a school (parts, colours, classes, first administrator), changes its look, pauses or reopens it,
-and makes a new password for its administrator. It shows counts only. It cannot change the first school.
+An overview of all schools, and one page per school: its name, look, parts, enrollment form and access (new
+administrator password, pause or reopen). It registers new schools and lists what the owner did. It shows
+counts only, never students' names or money.
+
+Itqaan is managed there like the others (its row comes from `platform/002_first_school.sql`). Its database and
+usernames do not change, and pausing it leaves itqaanacademy.com running. A school's name is one name: changing
+it in the panel or in the school's own settings changes both.
 
 Create the owner account (or give a new temporary password) inside the container:
 

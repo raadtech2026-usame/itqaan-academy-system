@@ -5,7 +5,7 @@ import type { SchoolModule } from '../../../shared/schools.js'
 export interface School {
   code: string
   name: string
-  /** The first school (Itqaan): own database from DATABASE_URL, not managed from the owner panel. */
+  /** The first school (Itqaan): own database from DATABASE_URL. It works even without the owner's database. */
   isDefault: boolean
   modules: readonly SchoolModule[]
   color: string | null

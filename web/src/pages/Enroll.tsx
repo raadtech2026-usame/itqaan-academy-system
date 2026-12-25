@@ -5,6 +5,7 @@ import type { EnrollmentField } from '../components/CustomFields'
 import { emptyFeePlan, FeePlanEditor, feePlanPayload, FeeSummary, useFeeBreakdown, type FeePlanState } from '../components/FeePlanEditor'
 import { emptyStudent, FormSection, StudentFormSections, studentPayload, type StudentFormState } from '../components/StudentForm'
 import { Alert, Button, Field, PageHeader, Spinner, Switch } from '../components/ui'
+import { formNumbers } from '@shared/constants'
 import { api, ApiError } from '../lib/api'
 import { isApp } from '../lib/app'
 import { useAuth } from '../lib/auth'
@@ -33,7 +34,7 @@ interface EnrollResult {
   payment: { receipt_no: string; amount: number } | null
 }
 
-const SECTIONS = ['form.s1', 'form.s2', 'form.s3', 'form.s4', 'form.s5', 'form.s6', 'form.s7', 'form.s8'] as const
+const SECTIONS = [['child', 'form.s1'], ['pickup', 'form.s2'], ['learning', 'form.s3'], ['character', 'form.s4'], ['health', 'form.s5'], ['other', 'form.s6'], ['consent', 'form.s7'], ['fees', 'form.s8']] as const
 
 export default function Enroll() {
   const { t } = useT()
@@ -42,6 +43,7 @@ export default function Enroll() {
   const canTakePayment = can('fees.write')
   /** A school without the finance part enrolls children with no fees at all. */
   const billing = app?.modules.includes('finance') ?? true
+  const nums = formNumbers(app?.hiddenSections ?? [])
   const toast = useToast()
   const classes = useApi<ClassRow[]>('/classes')
   const settings = useApi<FeeSettings>('/settings/fee-defaults')
@@ -220,9 +222,9 @@ export default function Enroll() {
 
       {/* Section index — mirrors the paper form */}
       <nav className="no-print -mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Form sections">
-        {SECTIONS.slice(0, billing ? undefined : 7).map((k, i) => (
+        {SECTIONS.map(([part, k], i) => nums[part] && (part !== 'fees' || billing) && (
           <a key={k} href={`#s${i + 1}`} className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-burgundy-300 hover:text-burgundy-800">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-burgundy-800 text-[10px] text-white">{i + 1}</span>
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-burgundy-800 text-[10px] text-white">{nums[part]}</span>
             {t(k)}
           </a>
         ))}
@@ -234,7 +236,7 @@ export default function Enroll() {
         <div className="space-y-5">
           <StudentFormSections value={student} onChange={changeStudent} errors={errors} classes={classes.data ?? []} fields={fields.data ?? []} mode="enroll" />
 
-          {billing && <FormSection id="s8" n={8} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
+          {billing && <FormSection id="s8" n={nums.fees!} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
             <div className="mb-4 rounded-2xl border border-amberGold-200 bg-amberGold-50/50 p-4">
               <div className="mb-3 flex flex-wrap items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amberGold-100 text-amberGold-700"><ClipboardSignature className="h-[18px] w-[18px]" /></span>

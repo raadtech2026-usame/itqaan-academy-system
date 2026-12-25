@@ -8,7 +8,7 @@ import {
   type SchoolRow,
 } from '../../schools/registry.js'
 import { hashPassword } from '../auth/routes.js'
-import { settingsDefaults, setSetting } from '../settings/service.js'
+import { getSetting, settingsDefaults, setSetting } from '../settings/service.js'
 
 // No characters that look alike (0 O 1 l I): these passwords are read out and typed by hand.
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz'
@@ -89,6 +89,14 @@ async function fillNewSchool(s: NewSchool, password: string) {
   })
 }
 
+/** The owner renamed a school: its own pages and reports carry the same name. */
+export async function setSchoolName(code: string, name: string) {
+  await inSchool(await getSchool(code, true), async () => setSetting('school', { ...(await getSetting('school')), name }, null))
+}
+
+/** What a person types to sign in. The first school's names carry no code. */
+const signInName = (username: string, code: string) => (code === DEFAULT_SCHOOL_CODE ? username : `${username}@${code}`)
+
 /** New temporary password for a school's first administrator (they lost theirs). */
 export async function resetSchoolAdmin(code: string): Promise<{ username: string; password: string }> {
   const password = temporaryPassword()
@@ -101,28 +109,49 @@ export async function resetSchoolAdmin(code: string): Promise<{ username: string
     ),
   )
   if (!u) throw notFound('Administrator')
-  return { username: `${u.username}@${code}`, password }
+  return { username: signInName(u.username, code), password }
 }
 
-/** Sizes only. The owner's panel never shows names, marks or money of a school. */
+/** Sizes only. The owner's panel never shows students' names, marks or money of a school. */
 export async function schoolCounts(code: string) {
   try {
     return await inSchool(await getSchool(code, true), () =>
       one(`SELECT (SELECT count(*)::int FROM students WHERE status = 'active') AS students,
+                  (SELECT count(*)::int FROM students WHERE status = 'active' AND created_at > now() - interval '30 days') AS new_students,
+                  (SELECT count(*)::int FROM classes WHERE is_active) AS classes,
+                  (SELECT count(*)::int FROM staff WHERE is_active) AS staff,
                   (SELECT count(*)::int FROM users WHERE is_active) AS users,
-                  (SELECT max(last_login_at) FROM users) AS last_login`),
+                  (SELECT count(*)::int FROM users WHERE is_active AND last_login_at > now() - interval '7 days') AS active_users,
+                  (SELECT max(last_login_at) FROM users) AS last_login,
+                  pg_database_size(current_database())::float8 AS bytes,
+                  (SELECT username FROM users WHERE role = 'admin' ORDER BY is_active DESC, id LIMIT 1) AS admin,
+                  COALESCE((SELECT value->'hidden' FROM app_settings WHERE key = 'enrollment'), '[]'::jsonb) AS hidden_sections`),
     )
   } catch {
     return null
   }
 }
 
+/** Every school, the first one on top. */
 export async function listSchools() {
-  const r = await platformPool.query<SchoolRow>(`SELECT ${SCHOOL_COLUMNS} FROM schools ORDER BY created_at`)
-  const out = []
-  for (const row of r.rows) out.push({ ...row, isDefault: false, counts: row.status === 'creating' ? null : await schoolCounts(row.code) })
-  return [
-    { code: DEFAULT_SCHOOL_CODE, name: defaultSchool.name, status: 'active', modules: [...defaultSchool.modules], color: null, accent: null, logo_version: 0, contact_name: '', contact_phone: '', created_at: null, isDefault: true, counts: await schoolCounts(DEFAULT_SCHOOL_CODE) },
-    ...out,
-  ]
+  const r = await platformPool.query<SchoolRow>(`SELECT ${SCHOOL_COLUMNS} FROM schools ORDER BY code <> $1, created_at`, [DEFAULT_SCHOOL_CODE])
+  return Promise.all(
+    r.rows.map(async (row) => {
+      const counts = row.status === 'creating' ? null : await schoolCounts(row.code)
+      return { ...row, isDefault: row.code === DEFAULT_SCHOOL_CODE, counts: counts && { ...counts, admin: counts.admin && signInName(counts.admin, row.code) } }
+    }),
+  )
+}
+
+/** Which parts of the enrollment form a school uses, set by the owner instead of the school itself. */
+export async function setFormSections(code: string, hidden: string[]) {
+  await inSchool(await getSchool(code, true), () => setSetting('enrollment', { hidden }, null))
+}
+
+export async function ownerActivity() {
+  return (await platformPool.query(
+    `SELECT l.id, l.action, l.school, s.name AS school_name, o.username, l.created_at
+       FROM owner_log l LEFT JOIN owners o ON o.id = l.owner_id LEFT JOIN schools s ON s.code = l.school
+      ORDER BY l.id DESC LIMIT 100`,
+  )).rows
 }

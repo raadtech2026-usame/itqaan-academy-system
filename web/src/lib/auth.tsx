@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { FormSectionKey } from '@shared/constants'
 import type { SchoolModule } from '@shared/schools'
 import { isApp, setToken } from './app'
 import { applyBrand, brand } from './brand'
@@ -28,6 +29,8 @@ export interface AppSettings {
   }
   brand: { code: string; isDefault: boolean; color: string | null; accent: string | null; logo: string | null }
   modules: SchoolModule[]
+  /** Parts of the enrollment form this school does not use. */
+  hiddenSections?: FormSectionKey[]
   currency: string
   teacherAttendanceEditDays: number
 }
@@ -65,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshApp = useCallback(async () => {
     try {
       const a = await api.get<AppSettings>('/settings/app')
-      applyBrand(a.brand.isDefault ? null : { ...a.brand, name: a.school.name, nameAr: a.school.nameAr })
+      applyBrand({ ...a.brand, name: a.school.name, nameAr: a.school.nameAr })
       setApp(a)
     } catch {
       /* not signed in or forced password change */
@@ -81,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         api
           .get<{ name: string; nameAr: string; brand: { code: string; isDefault: boolean; color: string | null; accent: string | null; logo: string | null } }>('/settings/public', { school: u.school })
           .then((s) => {
-            applyBrand(s.brand.isDefault ? null : { ...s.brand, name: s.name, nameAr: s.nameAr })
+            applyBrand({ ...s.brand, name: s.name, nameAr: s.nameAr })
             setUserState({ ...u })
           })
           .catch(() => {})

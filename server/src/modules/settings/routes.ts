@@ -7,8 +7,8 @@ import { parseId } from '../../lib/validate.js'
 import { requireAnyPermission, requireAuth, requirePermission } from '../auth/middleware.js'
 import { can } from '../auth/permissions.js'
 import { currentSchool, type School } from '../../schools/context.js'
-import { platformPool } from '../../schools/registry.js'
-import { getAllSettings, getSetting, isSettingsKey, listEnrollmentFields, setSetting } from './service.js'
+import { platformPool, renameSchool } from '../../schools/registry.js'
+import { getAllSettings, getSetting, isSettingsKey, listEnrollmentFields, setSetting, type Settings } from './service.js'
 
 export const settingsRouter = Router()
 
@@ -48,6 +48,7 @@ settingsRouter.get('/app', async (_req, res) => {
     modules: currentSchool().modules,
     currency: s.fees.currency,
     teacherAttendanceEditDays: s.permissions.teacherAttendanceEditDays,
+    hiddenSections: s.enrollment.hidden,
   })
 })
 
@@ -64,6 +65,10 @@ settingsRouter.put('/:key', requirePermission('settings.manage'), async (req, re
   const key = String(req.params.key)
   if (!isSettingsKey(key)) throw badRequest('Unknown settings key')
   const value = await setSetting(key, req.body, req.user!.id)
+  // One name everywhere: the owner's list follows the school's own settings.
+  if (key === 'school') {
+    await renameSchool(currentSchool().code, (value as Settings['school']).name).catch((e) => console.error('[owner list] name not updated:', (e as Error).message))
+  }
   await logActivity({ userId: req.user!.id, action: 'settings.update', entity: 'settings', summary: `Updated ${key} settings` })
   res.json(value)
 })

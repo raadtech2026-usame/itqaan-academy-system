@@ -7,6 +7,7 @@ import { STATUS_COLORS } from '../lib/colors'
 import { ageFrom, date, money, todayISO } from '../lib/format'
 import { StatusBadge, subacRangeText, type Group } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
+import type { FormSectionKey } from '@shared/constants'
 import { useT, type TKey } from '../lib/i18n'
 import { PdfReport } from '../lib/pdf'
 import { ExportButtons, useExcelExport, usePdfPreview } from '../lib/exporting'
@@ -132,7 +133,7 @@ const rateColor = (rate: number | null) => (rate === null ? 'text-slate-400' : r
 
 export default function Reports() {
   const { t, lang } = useT()
-  const { can } = useAuth()
+  const { can, app } = useAuth()
   // Each report shows only to those who may open it (the server checks the same).
   const money = can('reports.read') && can('fees.read')
   const tabs: { key: Tab; label: TKey; show: boolean }[] = [
@@ -142,7 +143,7 @@ export default function Reports() {
     { key: 'payments', label: 'reports.payments', show: money },
     { key: 'balances', label: 'reports.balances', show: money },
     { key: 'roster', label: 'reports.roster', show: can('students.read') },
-    { key: 'health', label: 'reports.health', show: can('students.read') },
+    { key: 'health', label: 'reports.health', show: can('students.read') && !app?.hiddenSections?.includes('health') },
     { key: 'profit', label: 'reports.profit', show: can('reports.read') && can('expenses.read') },
   ]
   const visible = tabs.filter((x) => x.show)
@@ -212,6 +213,7 @@ function Bar({ label, value, share, color = '#94445e' }: { label: string; value:
 function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
   const { t, lang } = useT()
   const { app } = useAuth()
+  const off = app?.hiddenSections ?? []
   const cur = app?.currency ?? 'USD'
   const { data: o, error, loading, reload } = useApi<Overview>('/reports/overview', { from: f.from, to: f.to, classId: f.classId })
   const pdf = usePdfPreview()
@@ -242,9 +244,9 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
       { label: t('reports.newInRange'), value: String(s.new_in_range) },
       { label: t('reports.busUsers'), value: String(s.bus), note: pctText(s.active ? Math.round((s.bus / s.active) * 100) : null) },
       { label: t('reports.foodUsers'), value: String(s.food), note: pctText(s.active ? Math.round((s.food / s.active) * 100) : null) },
-      { label: t('reports.mediaConsent'), value: String(s.media_consent) },
-      { label: t('reports.healthAlerts'), value: String(s.health_alerts) },
-      { label: t('reports.canReadQuran'), value: String(s.can_read_quran) },
+      ...(off.includes('consent') ? [] : [{ label: t('reports.mediaConsent'), value: String(s.media_consent) }]),
+      ...(off.includes('health') ? [] : [{ label: t('reports.healthAlerts'), value: String(s.health_alerts) }]),
+      ...(off.includes('learning') ? [] : [{ label: t('reports.canReadQuran'), value: String(s.can_read_quran) }]),
       { label: `${t('students.status.inactive')} / ${t('students.status.withdrawn')} / ${t('students.status.graduated')}`, value: `${s.inactive} / ${s.withdrawn} / ${s.graduated}` },
     ])
     r.table(
@@ -335,9 +337,9 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
               <Kpi label={t('reports.newInRange')} value={o.students.new_in_range} />
               <Kpi label={t('reports.busUsers')} value={o.students.bus} />
               <Kpi label={t('reports.foodUsers')} value={o.students.food} />
-              <Kpi label={t('reports.mediaConsent')} value={o.students.media_consent} />
-              <Kpi label={t('reports.healthAlerts')} value={o.students.health_alerts} />
-              <Kpi label={t('reports.canReadQuran')} value={o.students.can_read_quran} />
+              {!off.includes('consent') && <Kpi label={t('reports.mediaConsent')} value={o.students.media_consent} />}
+              {!off.includes('health') && <Kpi label={t('reports.healthAlerts')} value={o.students.health_alerts} />}
+              {!off.includes('learning') && <Kpi label={t('reports.canReadQuran')} value={o.students.can_read_quran} />}
               <Kpi label={`${t('students.status.withdrawn')} / ${t('students.status.graduated')}`} value={`${o.students.withdrawn} / ${o.students.graduated}`} />
             </div>
             <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -703,6 +705,8 @@ function BalancesReport({ f, setF, classes, className }: ReportProps & { classNa
 function RosterReport({ f, setF, classes, className }: ReportProps & { className?: string }) {
   const { t, lang } = useT()
   const { app } = useAuth()
+  /** Columns of a form part the school left out are left out here too. */
+  const col = <V,>(part: FormSectionKey, ...cells: V[]) => (app?.hiddenSections?.includes(part) ? [] : cells)
   const cur = app?.currency ?? 'USD'
   const { data, error, loading, reload } = useApi<{ rows: RosterRow[]; contact: boolean; financial: boolean }>('/reports/roster', { classId: f.classId })
   const pdf = usePdfPreview()
@@ -713,14 +717,14 @@ function RosterReport({ f, setF, classes, className }: ReportProps & { className
 
   const head = [
     t('nav.students'), t('common.class'), t('students.age'),
-    ...(data?.contact ? [t('form.parentName'), t('common.phone'), t('form.pickupName')] : []),
-    t('form.quranLevel'), t('form.canReadQuran'), t('form.temperament'), t('reports.mediaConsent'),
+    ...(data?.contact ? [t('form.parentName'), t('common.phone'), ...col('pickup', t('form.pickupName'))] : []),
+    ...col('learning', t('form.quranLevel'), t('form.canReadQuran')), ...col('character', t('form.temperament')), ...col('consent', t('reports.mediaConsent')),
     ...(data?.financial ? [t('students.services'), t('students.monthlyFee')] : []),
   ]
   const body = rows.map((r) => [
     `${r.full_name} (${r.admission_no})`, r.class_name, ageFrom(r.date_of_birth) ?? '—',
-    ...(data?.contact ? [r.guardian_name ?? '', r.guardian_phone ?? '', [r.pickup_name, r.pickup_phone].filter(Boolean).join(' · ')] : []),
-    r.quran_level ?? '', yn(r.can_read_quran), temp(r), yn(r.consent_media),
+    ...(data?.contact ? [r.guardian_name ?? '', r.guardian_phone ?? '', ...col('pickup', [r.pickup_name, r.pickup_phone].filter(Boolean).join(' · '))] : []),
+    ...col('learning', r.quran_level ?? '', yn(r.can_read_quran)), ...col('character', temp(r)), ...col('consent', yn(r.consent_media)),
     ...(data?.financial ? [[r.bus_enabled && t('enroll.bus'), r.food_enabled && t('enroll.food')].filter(Boolean).join(', ') || '—', money(r.total_amount ?? 0, cur)] : []),
   ])
 
