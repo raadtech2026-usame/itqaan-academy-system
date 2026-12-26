@@ -514,11 +514,11 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
   if (s.feePlan) {
     const p = s.feePlan
     pdf.section(t('form.s8'))
-    const rows: (string | number)[][] = [[t('enroll.tuition'), t('enroll.mandatory'), money(p.tuitionAmount, cur)]]
+    const rows: (string | number)[][] = [[t('enroll.tuition'), t('enroll.mandatory'), p.tuitionAmount === 0 ? t('enroll.free') : money(p.tuitionAmount, cur)]]
     rows.push([t('enroll.bus'), p.busEnabled ? t('common.yes') : t('common.no'), p.busEnabled ? money(p.busAmount, cur) : '-'])
     rows.push([t('enroll.food'), p.foodEnabled ? t('common.yes') : t('common.no'), p.foodEnabled ? money(p.foodAmount, cur) : '-'])
     if (p.discountType !== 'none') rows.push([t('enroll.discount'), p.discountReason ?? '', p.discountType === 'percent' ? `${p.discountValue}%` : money(p.discountValue, cur)])
-    if (p.overrideTotal !== null) rows.push([t('enroll.override'), '', money(p.overrideTotal, cur)])
+    if (p.overrideTotal !== null) rows.push([t('enroll.override'), '', p.overrideTotal === 0 ? t('enroll.free') : money(p.overrideTotal, cur)])
     pdf.table(['', '', t('fees.amount')], rows, { align: ['left', 'left', 'right'], fontSize: 9 })
   }
 

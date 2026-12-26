@@ -7,7 +7,7 @@ import { openPreviewTab, previewStudentFormPdf } from '../lib/pdf'
 import { DeleteDialog } from '../components/DeleteDialog'
 import { EditFeesModal } from '../components/EditFeesModal'
 import { FamilyModal, MoveFamilyModal } from '../components/FamilyDialogs'
-import { feePlanFromServer, useFeeBreakdown } from '../components/FeePlanEditor'
+import { feePlanFromServer, feePlanTotal, useFeeBreakdown } from '../components/FeePlanEditor'
 import { HifdhStudentCard } from '../components/hifdh/StudentCard'
 import { Alert, Avatar, Badge, Button, Card, ErrorState, InvoiceStatusBadge, Modal, Spinner, TableWrap, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
@@ -95,6 +95,7 @@ export default function StudentDetail() {
   const att = s.attendance
   const rate = att?.total ? Math.round(((att.present + att.late) / att.total) * 1000) / 10 : null
   const age = ageFrom(s.date_of_birth)
+  const free = Boolean(s.feePlan) && tryFeeTotal(s.feePlan!) === 0
   const statusTone = { active: 'green', inactive: 'gray', graduated: 'blue', withdrawn: 'red' } as const
 
   async function changeStatus(status: string) {
@@ -271,7 +272,7 @@ export default function StudentDetail() {
             <Card
               padded={false}
               title={<span className="inline-flex items-center gap-2"><ReceiptText className="h-4 w-4 text-burgundy-700" />{t('students.invoices')}</span>}
-              actions={can('fees.write') && s.status === 'active' ? <Button size="sm" variant="secondary" loading={busy} icon={<FilePlus2 className="h-3.5 w-3.5" />} onClick={createInvoice}>{t('students.createInvoice')}</Button> : undefined}
+              actions={can('fees.write') && s.status === 'active' && !free ? <Button size="sm" variant="secondary" loading={busy} icon={<FilePlus2 className="h-3.5 w-3.5" />} onClick={createInvoice}>{t('students.createInvoice')}</Button> : undefined}
             >
               {s.invoices.length ? (
                 <TableWrap>
@@ -394,9 +395,19 @@ export default function StudentDetail() {
   )
 }
 
+const tryFeeTotal = (p: NonNullable<Detail['feePlan']>) => feePlanTotal(feePlanFromServer(p))
+
 function FeePlanReadout({ plan, currency }: { plan: NonNullable<Detail['feePlan']>; currency: string }) {
   const { t } = useT()
   const { result } = useFeeBreakdown(feePlanFromServer(plan))
+  if (result?.total === 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone="green">{t('enroll.free')}</Badge>
+        <span className="text-slate-600">{plan.overrideReason ?? plan.discountReason}</span>
+      </div>
+    )
+  }
   const rows: [string, string, boolean][] = [
     [t('enroll.tuition'), money(plan.tuitionAmount, currency), true],
     [t('enroll.bus'), plan.busEnabled ? money(plan.busAmount, currency) : t('common.no'), plan.busEnabled],

@@ -197,7 +197,10 @@ studentsRouter.post('/enroll', requirePermission('students.write'), async (req, 
     let invoice = null
     let payment = null
     // A registration fee must be billed, so it always creates the first invoice.
-    if (d.invoice.create || d.registrationFee > 0) {
+    // A free student gets no invoice.
+    const owes = breakdown.total > 0 || d.registrationFee > 0
+    if (!owes && d.payment && d.payment.amount > 0) throw badRequest('This student is free: there is nothing to pay')
+    if (owes && (d.invoice.create || d.registrationFee > 0)) {
       const period =
         d.invoice.period ?? (d.feePlan.billingCycle === 'term' ? `${todayISO().slice(0, 4)}-T1` : todayISO().slice(0, 7))
       invoice = await createInvoiceForStudent(c, student.id, period, {
@@ -237,6 +240,8 @@ const listSchema = pagination.extend({
   classId: z.coerce.number().int().positive().optional(),
   status: z.enum(['active', 'inactive', 'graduated', 'withdrawn', 'all']).default('active'),
   gender: z.enum(['male', 'female']).optional(),
+  /** free = pays nothing. Only for who may see fees. */
+  fee: z.enum(['free', 'paying']).optional(),
 })
 
 async function teacherVisibility(user: SessionUser) {
@@ -252,13 +257,14 @@ studentsRouter.get('/', async (req, res) => {
   const f = listSchema.parse(req.query)
   const scope = await classScope(req.user!)
   const vis = await teacherVisibility(req.user!)
-  const params: unknown[] = [scope, f.classId ?? null, f.status === 'all' ? null : f.status, f.q ? `%${f.q}%` : null, f.gender ?? null]
+  const params: unknown[] = [scope, f.classId ?? null, f.status === 'all' ? null : f.status, f.q ? `%${f.q}%` : null, f.gender ?? null, vis.financial ? (f.fee ?? null) : null]
   const where = `
       WHERE ($1::int[] IS NULL OR s.class_id = ANY($1::int[]))
         AND ($2::int IS NULL OR s.class_id = $2)
         AND ($3::text IS NULL OR s.status = $3)
         AND ($4::text IS NULL OR s.full_name ILIKE $4 OR s.admission_no ILIKE $4 OR s.guardian_phone ILIKE $4 OR s.guardian_name ILIKE $4)
-        AND ($5::text IS NULL OR s.gender = $5)`
+        AND ($5::text IS NULL OR s.gender = $5)
+        AND ($6::text IS NULL OR ($6 = 'free') = COALESCE((SELECT fp.total_amount = 0 FROM student_fee_plans fp WHERE fp.student_id = s.id), false))`
   const count = await one<{ n: number }>(`SELECT count(*)::int AS n FROM students s ${where}`, params)
   const rows = await many(
     `SELECT s.id, s.admission_no, s.full_name, s.gender, s.date_of_birth, s.class_id, c.name AS class_name, s.status,
@@ -271,7 +277,7 @@ studentsRouter.get('/', async (req, res) => {
                      WHERE i.student_id = s.id AND i.status IN ('unpaid','partial')) AS balance,`
                 : ''
             }
-            CASE WHEN $7::boolean THEN (SELECT a.status FROM attendance_records a WHERE a.student_id = s.id AND a.attendance_date = $6) END AS today_status
+            CASE WHEN $8::boolean THEN (SELECT a.status FROM attendance_records a WHERE a.student_id = s.id AND a.attendance_date = $7) END AS today_status
        FROM students s
        LEFT JOIN classes c ON c.id = s.class_id
        LEFT JOIN student_fee_plans p ON p.student_id = s.id

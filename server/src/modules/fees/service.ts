@@ -12,7 +12,8 @@ import { getSetting } from '../settings/service.js'
 
 export const feePlanSchema = z.object({
   billingCycle: z.enum(['monthly', 'term']).default('monthly'),
-  tuitionAmount: money,
+  /** 0 = free. A number only: an empty box must never turn into a free student. */
+  tuitionAmount: z.number({ error: 'Enter the tuition; 0 if the student is free' }).finite().min(0).max(1_000_000),
   busEnabled: z.boolean().default(false),
   busAmount: money.default(0),
   foodEnabled: z.boolean().default(false),
@@ -25,7 +26,6 @@ export const feePlanSchema = z.object({
 }).superRefine((p, ctx) => {
   // Report every fee-rule problem in one response (the engine re-checks authoritatively).
   const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message })
-  if (p.tuitionAmount <= 0) issue('tuitionAmount', 'Tuition is mandatory and must be greater than 0')
   if (p.busEnabled && p.busAmount <= 0) issue('busAmount', 'Enter the bus fee amount')
   if (p.foodEnabled && p.foodAmount <= 0) issue('foodAmount', 'Enter the food fee amount')
   if (p.discountType === 'percent' && p.discountValue > 100) issue('discountValue', 'Percent must be between 0 and 100')
@@ -94,7 +94,7 @@ export async function upsertFeePlan(db: Queryable, studentId: number, plan: FeeP
       plan.discountType === 'none' ? 0 : plan.discountValue,
       plan.discountType === 'none' ? null : plan.discountReason,
       plan.overrideTotal,
-      plan.overrideTotal === null ? null : plan.overrideReason,
+      plan.overrideTotal === null && plan.tuitionAmount > 0 ? null : plan.overrideReason,
       b.total,
       userId,
     ],
@@ -167,6 +167,7 @@ export async function createInvoiceForStudent(
   if (live) throw conflict(`An invoice (${live.invoice_no}) already exists for ${period}`)
 
   const b = breakdownFor(plan)
+  if (b.total === 0 && !opts.oneTime?.some((x) => toCents(x.amount) > 0)) throw badRequest('This student is free: there is nothing to invoice')
   const extras = (opts.oneTime ?? []).filter((x) => toCents(x.amount) > 0)
   const extraC = extras.reduce((s, x) => s + toCents(x.amount), 0)
   const subtotal = fromCents(toCents(b.subtotal) + extraC)
@@ -191,7 +192,7 @@ export async function createInvoiceForStudent(
 }
 
 async function insertPlanLines(db: Queryable, invoiceId: number, plan: FeePlanInput, b: FeeBreakdown) {
-  for (const line of b.lines) {
+  for (const line of b.lines.filter((l) => l.amount !== 0)) {
     await db.query('INSERT INTO invoice_items (invoice_id, item_type, description, amount) VALUES ($1,$2,$3,$4)', [
       invoiceId,
       line.type,
@@ -218,6 +219,8 @@ export const latestInvoice = (db: Queryable, studentId: number) =>
     db,
   )
 
+const PLAN_LINES = ['tuition', 'bus', 'food', 'discount', 'adjustment']
+
 /** Rewrites the newest open invoice with the new plan; one-time charges (registration) on it are kept. */
 export async function applyPlanToInvoice(db: pg.PoolClient, studentId: number, plan: FeePlanInput, userId: number) {
   const latest = await latestInvoice(db, studentId)
@@ -225,15 +228,20 @@ export async function applyPlanToInvoice(db: pg.PoolClient, studentId: number, p
   const inv = await one('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [latest.id], db)
   if (periodCycle(inv.period) !== plan.billingCycle) throw badRequest('The open invoice is for another kind of period. Save without changing it.')
   const b = breakdownFor(plan)
-  await db.query(`DELETE FROM invoice_items WHERE invoice_id = $1 AND item_type IN ('tuition', 'bus', 'food', 'discount', 'adjustment')`, [inv.id])
-  const extra = await one<{ n: number }>('SELECT COALESCE(sum(amount), 0) AS n FROM invoice_items WHERE invoice_id = $1', [inv.id], db)
+  const extra = await one<{ n: number }>('SELECT COALESCE(sum(amount), 0) AS n FROM invoice_items WHERE invoice_id = $1 AND NOT (item_type = ANY($2))', [inv.id, PLAN_LINES], db)
   const total = fromCents(toCents(b.total) + toCents(extra!.n))
   if (toCents(total) < toCents(inv.amount_paid)) {
     throw badRequest(`${inv.amount_paid.toFixed(2)} is already paid on ${inv.invoice_no}, more than the new total`)
   }
+  // The student became free: there is nothing left to pay on this invoice.
+  if (total === 0) {
+    await voidInvoice(db, inv.id, `Free${plan.overrideReason ? `: ${plan.overrideReason}` : ''}`.slice(0, 200), userId)
+    return inv.invoice_no as string
+  }
+  await db.query('DELETE FROM invoice_items WHERE invoice_id = $1 AND item_type = ANY($2)', [inv.id, PLAN_LINES])
   await insertPlanLines(db, inv.id, plan, b)
   await db.query('UPDATE invoices SET subtotal=$1, discount=$2, total=$3, status=$4, updated_at=now() WHERE id=$5', [
-    fromCents(toCents(b.subtotal) + toCents(extra!.n)), fromCents(toCents(b.discount) - toCents(b.adjustment)), total, total === 0 ? 'paid' : invoiceStatus(total, inv.amount_paid), inv.id,
+    fromCents(toCents(b.subtotal) + toCents(extra!.n)), fromCents(toCents(b.discount) - toCents(b.adjustment)), total, invoiceStatus(total, inv.amount_paid), inv.id,
   ])
   await logActivity({ userId, action: 'invoice.update', entity: 'invoice', entityId: inv.id, summary: `${inv.invoice_no}: ${inv.total.toFixed(2)} → ${total.toFixed(2)}` }, db)
   return inv.invoice_no as string
@@ -249,7 +257,7 @@ export async function generateInvoices(db: pg.PoolClient, period: string, userId
   const candidates = await many<{ id: number }>(
     `SELECT s.id FROM students s
        JOIN student_fee_plans p ON p.student_id = s.id
-      WHERE s.status = 'active' AND p.billing_cycle = $1
+      WHERE s.status = 'active' AND p.billing_cycle = $1 AND p.total_amount > 0
         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.student_id = s.id AND i.period = $2 AND i.status <> 'void')
       ORDER BY s.id`,
     [cycle, period],

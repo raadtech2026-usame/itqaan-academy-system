@@ -1,7 +1,7 @@
 import { Bus, Download, Search, Trash2, UserPlus, Users, Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Avatar, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Spinner, TableWrap, td, th } from '../components/ui'
+import { Avatar, Badge, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Spinner, TableWrap, td, th } from '../components/ui'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ageFrom, downloadCsv, money } from '../lib/format'
@@ -49,6 +49,7 @@ export default function Students() {
   const [searchParams] = useSearchParams()
   const [classId, setClassId] = useState(searchParams.get('classId') ?? '')
   const [status, setStatus] = useState('active')
+  const [fee, setFee] = useState('')
   const [page, setPage] = useState(1)
   const dq = useDebounced(q)
   const classes = useApi<{ id: number; name: string }[]>('/classes')
@@ -56,13 +57,14 @@ export default function Students() {
     q: dq,
     classId,
     status,
+    fee,
     page,
     pageSize: 25,
   })
   const cur = app?.currency ?? 'USD'
 
   async function exportCsv() {
-    const all = await api.get<{ rows: StudentRow[] }>('/students', { q: dq, classId, status, pageSize: 200 })
+    const all = await api.get<{ rows: StudentRow[] }>('/students', { q: dq, classId, status, fee, pageSize: 200 })
     downloadCsv(`students-${new Date().toISOString().slice(0, 10)}.csv`, [
       ['Admission #', 'Full name', 'Gender', 'Date of birth', 'Class', 'Status', 'Guardian', 'Phone', ...(financial ? ['Fee', 'Bus', 'Food', 'Balance'] : [])],
       ...all.rows.map((s) => [
@@ -121,6 +123,13 @@ export default function Students() {
             ))}
             <option value="all">{t('common.all')}</option>
           </select>
+          {financial && (
+            <select className="input md:w-44" value={fee} onChange={(e) => { setFee(e.target.value); setPage(1) }} aria-label={t('students.feeAll')}>
+              <option value="">{t('students.feeAll')}</option>
+              <option value="free">{t('enroll.free')}</option>
+              <option value="paying">{t('students.feePaying')}</option>
+            </select>
+          )}
         </div>
 
         {error ? (
@@ -183,7 +192,7 @@ export default function Students() {
                           </div>
                         </td>
                       )}
-                      {financial && <td className={`${td} tabular text-right`}>{s.monthly_fee != null ? money(s.monthly_fee, cur) : '—'}</td>}
+                      {financial && <td className={`${td} tabular text-right`}>{s.monthly_fee === 0 ? <Badge tone="green">{t('enroll.free')}</Badge> : s.monthly_fee != null ? money(s.monthly_fee, cur) : '—'}</td>}
                       {financial && (
                         <td className={`${td} tabular text-right font-semibold ${s.balance ? 'text-burgundy-700' : 'text-slate-400'}`}>
                           {money(s.balance ?? 0, cur)}

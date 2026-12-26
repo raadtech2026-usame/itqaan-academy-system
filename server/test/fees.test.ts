@@ -21,8 +21,11 @@ describe('fee engine', () => {
     expect(computeFees({ ...base, bus: { enabled: false, amount: -5 } }).total).toBe(30)
   })
 
-  it('requires tuition (mandatory) > 0', () => {
-    expect(() => computeFees({ ...base, tuition: 0 })).toThrow(FeeError)
+  it('accepts tuition 0 as free, but not a missing or negative amount', () => {
+    expect(computeFees({ ...base, tuition: 0 }).total).toBe(0)
+    expect(computeFees({ ...base, tuition: 0, bus: { enabled: true, amount: 15 } }).total).toBe(15)
+    expect(() => computeFees({ ...base, tuition: NaN })).toThrow(FeeError)
+    expect(() => computeFees({ ...base, tuition: -1 })).toThrow(FeeError)
   })
 
   it('requires an amount for enabled optional fees', () => {

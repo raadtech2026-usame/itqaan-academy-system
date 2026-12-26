@@ -51,6 +51,8 @@ export function feePlanFromServer(p: {
   overrideTotal: number | null
   overrideReason: string | null
 }): FeePlanState {
+  // Written before tuition could be 0: free was a custom total of 0. It is the same thing, shown the simple way.
+  if (p.overrideTotal === 0 && !p.busEnabled && !p.foodEnabled) p = { ...p, tuitionAmount: 0, overrideTotal: null, discountType: 'none' }
   return {
     billingCycle: p.billingCycle,
     tuitionAmount: String(p.tuitionAmount),
@@ -67,13 +69,17 @@ export function feePlanFromServer(p: {
   }
 }
 
+/** Tuition typed as 0. */
+export const isFreeTuition = (s: FeePlanState) => s.tuitionAmount.trim() !== '' && Number(s.tuitionAmount) === 0
+
 const num = (s: string) => (s.trim() === '' ? 0 : Number(s))
 
 /** Converts UI state to the API payload (and engine input). */
 export function feePlanPayload(s: FeePlanState) {
   return {
     billingCycle: s.billingCycle,
-    tuitionAmount: num(s.tuitionAmount),
+    // An empty box is not 0: 0 means free.
+    tuitionAmount: s.tuitionAmount.trim() === '' ? NaN : Number(s.tuitionAmount),
     busEnabled: s.busEnabled,
     busAmount: s.busEnabled ? num(s.busAmount) : 0,
     foodEnabled: s.foodEnabled,
@@ -82,9 +88,11 @@ export function feePlanPayload(s: FeePlanState) {
     discountValue: s.discountType === 'none' ? 0 : num(s.discountValue),
     discountReason: s.discountType === 'none' ? null : s.discountReason.trim() || null,
     overrideTotal: s.overrideEnabled && s.overrideTotal.trim() !== '' ? num(s.overrideTotal) : null,
-    overrideReason: s.overrideEnabled ? s.overrideReason.trim() || null : null,
+    overrideReason: s.overrideEnabled || isFreeTuition(s) ? s.overrideReason.trim() || null : null,
   }
 }
+
+export const feePlanTotal = (s: FeePlanState) => useFeeBreakdown(s).result?.total ?? null
 
 export function useFeeBreakdown(s: FeePlanState) {
   const p = feePlanPayload(s)
@@ -163,6 +171,7 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
   // An extra the school does not offer is hidden, unless this child already pays for it.
   const bus = value.busEnabled || (app?.modules.includes('transport') ?? true)
   const food = value.foodEnabled || (app?.modules.includes('meals') ?? true)
+  const free = isFreeTuition(value)
   const set = <K extends keyof FeePlanState>(k: K, v: FeePlanState[K]) => onChange({ ...value, [k]: v })
   return (
     <div className="space-y-3.5">
@@ -179,8 +188,13 @@ export function FeePlanEditor({ value, onChange, currency, errors = {} }: {
         />
       </div>
 
-      <FeeRow icon={<GraduationCap className="h-[18px] w-[18px]" />} title={t('enroll.tuition')} badge={<Badge tone="burgundy">{t('enroll.mandatory')}</Badge>}>
+      <FeeRow icon={<GraduationCap className="h-[18px] w-[18px]" />} title={t('enroll.tuition')} badge={free ? <Badge tone="green">{t('enroll.free')}</Badge> : <Badge tone="burgundy">{t('enroll.mandatory')}</Badge>}>
         <MoneyInput value={value.tuitionAmount} onChange={(v) => set('tuitionAmount', v)} currency={currency} error={feeFieldError(errors, 'tuitionAmount')} />
+        {free ? (
+          <input className="input mt-3" placeholder={t('enroll.freeReason')} aria-label={t('enroll.freeReason')} maxLength={200} value={value.overrideReason} onChange={(e) => set('overrideReason', e.target.value)} />
+        ) : (
+          <p className="mt-1.5 text-xs text-slate-500">{t('enroll.freeHint')}</p>
+        )}
         {feeFieldError(errors, 'tuitionAmount') && <p className="mt-1 text-xs font-medium text-red-600">{feeFieldError(errors, 'tuitionAmount')}</p>}
       </FeeRow>
 
@@ -262,13 +276,13 @@ export function FeeSummary({ result, error, currency, cycle, children }: {
         <div className="text-xs font-semibold uppercase tracking-wider text-amberGold-300">{t('enroll.summary')}</div>
         <div className="mt-1 flex items-baseline gap-2">
           <span className="tabular font-heading text-4xl font-bold text-white" aria-live="polite">
-            {result ? money(result.total, currency) : '—'}
+            {!result ? '—' : result.total === 0 ? t('enroll.free') : money(result.total, currency)}
           </span>
           <span className="text-sm text-cream-300/70">/ {cycle === 'monthly' ? t('enroll.monthly').toLowerCase() : t('enroll.term').toLowerCase()}</span>
         </div>
       </div>
       <div className="px-5 py-4">
-        {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{error.message}</p>}
+        {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{'field' in error && error.field === 'tuition' ? t('enroll.tuitionMissing') : error.message}</p>}
         {result && (
           <dl className="space-y-2 text-sm">
             {result.lines.map((l) => (

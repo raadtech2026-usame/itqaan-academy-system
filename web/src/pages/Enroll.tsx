@@ -106,7 +106,7 @@ export default function Enroll() {
   function changeStudent(next: StudentFormState) {
     if (next.classId !== student.classId && fee && !tuitionTouched) {
       const c = classes.data?.find((x) => String(x.id) === next.classId)
-      if (c?.default_tuition) setFee({ ...fee, tuitionAmount: String(c.default_tuition) })
+      if (c?.default_tuition != null) setFee({ ...fee, tuitionAmount: String(c.default_tuition) })
     }
     setStudent(next)
   }
@@ -115,7 +115,8 @@ export default function Enroll() {
   const regAmount = Math.max(0, Math.round((Number(regFee) || 0) * 100) / 100)
   const firstInvoiceTotal = Math.round(((result?.total ?? 0) + regAmount) * 100) / 100
   // The registration fee has to be billed, so it always creates the first invoice.
-  const invoiceOn = createInvoice || regAmount > 0
+  const nothingDue = Boolean(result) && firstInvoiceTotal === 0
+  const invoiceOn = !nothingDue && (createInvoice || regAmount > 0)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -195,7 +196,7 @@ export default function Enroll() {
           <p className="mt-2 text-slate-600">{t('enroll.success', { name: done.student.full_name })}</p>
           <dl className="mx-auto mt-6 max-w-xs space-y-2 rounded-xl bg-cream-50 p-4 text-left text-sm">
             <div className="flex justify-between"><dt className="text-slate-500">{t('students.admissionNo')}</dt><dd className="font-semibold">{done.student.admission_no}</dd></div>
-            {billing && <div className="flex justify-between"><dt className="text-slate-500">{t('common.total')}</dt><dd className="tabular font-semibold">{money(done.breakdown.total, currency)}</dd></div>}
+            {billing && <div className="flex justify-between"><dt className="text-slate-500">{t('common.total')}</dt><dd className="tabular font-semibold">{done.breakdown.total === 0 ? t('enroll.free') : money(done.breakdown.total, currency)}</dd></div>}
             {done.invoice && <div className="flex justify-between"><dt className="text-slate-500">{t('fees.invoice')}</dt><dd className="font-semibold">{done.invoice.invoice_no}</dd></div>}
             {done.payment && <div className="flex justify-between"><dt className="text-slate-500">{t('fees.receipt')}</dt><dd className="font-semibold text-sage-700">{done.payment.receipt_no} · {money(done.payment.amount, currency)}</dd></div>}
           </dl>
@@ -279,7 +280,7 @@ export default function Enroll() {
                   </div>
                 </dl>
               )}
-              <Switch checked={invoiceOn} disabled={regAmount > 0} onChange={setCreateInvoice} label={t('enroll.firstInvoice')} description={regAmount > 0 ? t('enroll.regForcesInvoice') : undefined} />
+              {nothingDue ? <p className="rounded-xl bg-sage-50 px-3 py-2 text-xs font-medium text-sage-800">{t('enroll.freeNoInvoice')}</p> : <Switch checked={invoiceOn} disabled={regAmount > 0} onChange={setCreateInvoice} label={t('enroll.firstInvoice')} description={regAmount > 0 ? t('enroll.regForcesInvoice') : undefined} />}
               {invoiceOn && canTakePayment && (
                 <div className="space-y-3 rounded-xl bg-cream-50 p-3.5">
                   <Field label={t('enroll.payNow')} error={errors['payment.amount'] ?? errors.amount}>

@@ -227,7 +227,7 @@ feesRouter.get('/summary', async (req, res) => {
   )
   const uninvoiced = await one<{ n: number }>(
     `SELECT count(*)::int AS n FROM students s JOIN student_fee_plans p ON p.student_id = s.id
-      WHERE s.status = 'active' AND p.billing_cycle = $2
+      WHERE s.status = 'active' AND p.billing_cycle = $2 AND p.total_amount > 0
         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.student_id = s.id AND i.period = $1 AND i.status <> 'void')`,
     [period, /T/.test(period) ? 'term' : 'monthly'],
   )

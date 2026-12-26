@@ -78,6 +78,18 @@ r = await A('PUT', `/fees/plans/${a1.id}`, { ...plan, tuitionAmount: 1, updateIn
 const pid = d.payments[0].id, fixp = (amount) => A('PUT', `/fees/payments/${pid}`, { amount, method: 'evc_plus', reference: 'X1', paidOn: today })
 ok((await fixp(25)).status === 200 && (await inv()).status === 'paid', 'correct a payment'); ok((await fixp(25.01)).status === 400 && (await inv()).amount_paid === 25, 'not above the invoice')
 ok((await A('DELETE', `/fees/payments/${pid}`)).status === 200 && (await inv()).status === 'unpaid' && (await inv()).amount_paid === 0, 'delete a payment: the invoice is owed again')
+// 7b. free students
+const f1 = await A('POST', '/students/enroll', { ...kid('Faarax Bilaash', '615000404', c2), feePlan: { tuitionAmount: 0, overrideReason: 'Agoon' }, registrationFee: 0, payment: undefined })
+ok(f1.status === 201 && f1.data.invoice === null && f1.data.breakdown.total === 0 && (await A('GET', `/fees/plans/${f1.data.student.id}`)).data.overrideReason === 'Agoon', 'tuition 0 enrolls a free student, with the reason and without an invoice')
+ok((await A('POST', '/students/enroll', { ...kid('Aan Lacag', '615000405', c2), feePlan: { tuitionAmount: null } })).status === 400, 'an empty tuition is refused, not taken as free')
+const f2 = await A('POST', '/students/enroll', { ...kid('Faadumo Bilaash', '615000406', c2), feePlan: { tuitionAmount: 0 }, payment: undefined }); ok(f2.data.invoice.total === 5 && (await A('GET', `/fees/invoices/${f2.data.invoice.id}`)).data.items.length === 1, 'a free student can still owe the registration fee')
+const fl = (q) => A('GET', '/students?status=all&' + q).then((r) => r.data); ok((await fl('fee=free')).rows.every((x) => x.monthly_fee === 0) && (await fl('fee=free')).total === 2 && (await fl('fee=paying')).total + 2 === (await fl('')).total, 'the list shows the free ones, or the paying ones')
+ok((await A('POST', '/fees/invoices/generate', { period: '2027-03' })).status === 200 && (await A('GET', `/students/${f1.data.student.id}`)).data.invoices.length === 0 && (await A('GET', '/fees/summary?period=2027-03')).data.uninvoicedStudents === 0, 'monthly invoices skip free students, and nobody is reported missing')
+r = await A('PUT', `/fees/plans/${b2.id}`, { tuitionAmount: 0, overrideReason: 'Qaraabo', updateInvoice: true }); i = (await A('GET', `/students/${b2.id}`)).data.invoices.find((x) => x.period === '2027-03'); d = (await A('GET', `/fees/invoices/${i.id}`)).data
+ok(r.status === 200 && i.status === 'void' && d.void_reason === 'Free: Qaraabo' && d.items.length === 1, 'made free: the open invoice is cancelled and says why')
+r = await A('PUT', `/fees/plans/${f1.data.student.id}`, { tuitionAmount: 9 }); ok(r.status === 200 && (await A('POST', '/fees/invoices', { studentId: f1.data.student.id })).data.total === 9 && (await A('GET', `/fees/plans/${f1.data.student.id}`)).data.overrideReason === null, 'and back to paying')
+await db.query("DELETE FROM invoices WHERE period = '2027-03'")
+
 // 8. who may
 const mk = async (username, role, permissions, classIds) => { const s = await A('POST', '/staff', { fullName: username, position: 'other', login: { enabled: true, username, password: 'Tijaabo2026x', role, permissions, classIds } }); if (s.status >= 300) console.log(JSON.stringify(s.data)); await db.query('UPDATE users SET must_change_password = false WHERE username = $1', [username]); const c = client(); await c('POST', '/auth/login', { username, password: 'Tijaabo2026x' }); return c }
 const T = await mk('t.reader', 'teacher', ['students.read'], []), M = await mk('t.desk', 'manager', ['students.read', 'students.write'], [])

@@ -19,7 +19,7 @@ interface FamilyRow {
   address: string | null
   children: number
   active_children: number
-  kids: { id: number; full_name: string; class_name: string | null; status: string }[]
+  kids: { id: number; full_name: string; class_name: string | null; status: string; free: boolean }[]
   monthly_total: number
   balance: number
 }
@@ -84,7 +84,7 @@ export default function Families() {
                     <li key={k.id} className="flex items-center gap-1">
                       <Link to={`/students/${k.id}`} className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-sm hover:bg-cream-50">
                         <span className="block break-words font-medium text-charcoal-900">{k.full_name}</span>
-                        <span className="block truncate text-xs text-slate-500">{k.class_name ?? '—'}{k.status !== 'active' ? ` · ${t(`students.status.${k.status}` as never)}` : ''}</span>
+                        <span className="block truncate text-xs text-slate-500">{k.class_name ?? '—'}{k.status !== 'active' ? ` · ${t(`students.status.${k.status}` as never)}` : ''}{k.free && can('fees.read') && <span className="font-semibold text-sage-700"> · {t('enroll.free')}</span>}</span>
                       </Link>
                       {can('fees.write') && <button type="button" className={iconBtn} title={t('students.editFees')} aria-label={`${t('students.editFees')}: ${k.full_name}`} onClick={() => setFeesOf(k.id)}><Wallet className="h-4 w-4" /></button>}
                       <button type="button" className={iconBtn} title={t('fam.move')} aria-label={`${t('fam.move')}: ${k.full_name}`} onClick={() => setMoving({ student: k, guardianId: g.id })}><ArrowRightLeft className="h-4 w-4" /></button>

@@ -3,7 +3,7 @@
  * web UI (live preview). All arithmetic is done in integer cents to avoid
  * floating-point drift.
  *
- *  - Tuition (Lacagta Waxbarashada) is mandatory (Qasab) for every student.
+ *  - Tuition (Lacagta Waxbarashada) must be given for every student; 0 means the student is free.
  *  - Bus (Lacagta Buska) and Food (Lacagta Cuntada) are optional (Ikhtiyaari).
  *  - A discount (fixed amount or percent) may be applied to the subtotal.
  *  - An explicit override total may replace the computed total (with a reason).
@@ -63,7 +63,6 @@ function money(value: unknown, field: string): number {
 
 export function computeFees(input: FeeInput): FeeBreakdown {
   const tuition = money(input.tuition, 'tuition')
-  if (tuition <= 0) throw new FeeError('Tuition is mandatory and must be greater than 0', 'tuition')
 
   const lines: FeeLine[] = [{ type: 'tuition', amount: tuition }]
   if (input.bus?.enabled) {

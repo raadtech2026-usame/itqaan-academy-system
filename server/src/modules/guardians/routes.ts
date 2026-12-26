@@ -33,7 +33,7 @@ guardiansRouter.get('/', async (req, res) => {
     `SELECT g.id, g.full_name, g.relation, g.phone, g.phone_alt, g.address,
             count(s.id)::int AS children,
             count(s.id) FILTER (WHERE s.status = 'active')::int AS active_children,
-            COALESCE(json_agg(json_build_object('id', s.id, 'full_name', s.full_name, 'class_name', c.name, 'status', s.status)
+            COALESCE(json_agg(json_build_object('id', s.id, 'full_name', s.full_name, 'class_name', c.name, 'status', s.status, 'free', COALESCE(p.total_amount = 0, false))
                      ORDER BY s.date_of_birth NULLS LAST) FILTER (WHERE s.id IS NOT NULL), '[]') AS kids,
             COALESCE(sum(p.total_amount) FILTER (WHERE s.status = 'active'), 0) AS monthly_total,
             (SELECT COALESCE(sum(i.total - i.amount_paid), 0) FROM invoices i JOIN students s2 ON s2.id = i.student_id
