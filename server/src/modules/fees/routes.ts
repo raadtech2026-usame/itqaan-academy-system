@@ -8,14 +8,18 @@ import { notFound } from '../../lib/errors.js'
 import { isoDate, pagination, parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
 import {
+  applyPlanToInvoice,
   breakdownFor,
   createInvoiceForStudent,
   feePlanSchema,
+  editPayment,
   generateInvoices,
   getFeePlan,
+  latestInvoice,
   paymentSchema,
   periodSchema,
   recordPayment,
+  removePayment,
   upsertFeePlan,
   voidInvoice,
 } from './service.js'
@@ -34,9 +38,18 @@ feesRouter.get('/plans/:studentId', async (req, res) => {
   res.json(await getFeePlan(pool, parseId(req.params.studentId)))
 })
 
+/** What the fee editor needs, from wherever it is opened. */
+feesRouter.get('/plans/:studentId/editor', async (req, res) => {
+  const id = parseId(req.params.studentId)
+  const s = await one<{ full_name: string }>('SELECT full_name FROM students WHERE id = $1', [id])
+  if (!s) throw notFound('Student')
+  res.json({ studentName: s.full_name, plan: await getFeePlan(pool, id), invoice: await latestInvoice(pool, id) })
+})
+
 feesRouter.put('/plans/:studentId', requirePermission('fees.write'), async (req, res) => {
   const studentId = parseId(req.params.studentId)
   const plan = feePlanSchema.parse(req.body)
+  const { updateInvoice } = z.object({ updateInvoice: z.boolean().default(false) }).parse(req.body)
   const result = await tx(async (c) => {
     const s = await one('SELECT full_name FROM students WHERE id = $1', [studentId], c)
     if (!s) throw notFound('Student')
@@ -45,7 +58,8 @@ feesRouter.put('/plans/:studentId', requirePermission('fees.write'), async (req,
       { userId: req.user!.id, action: 'fee_plan.update', entity: 'student', entityId: studentId, summary: `Fee plan for ${s.full_name}: ${b.total.toFixed(2)}` },
       c,
     )
-    return b
+    const invoiceNo = updateInvoice ? await applyPlanToInvoice(c, studentId, plan, req.user!.id) : null
+    return { ...b, invoiceNo }
   })
   res.json(result)
 })
@@ -157,6 +171,16 @@ feesRouter.post('/invoices/:id/void', requirePermission('fees.write'), async (re
 feesRouter.post('/payments', requirePermission('fees.write'), async (req, res) => {
   const p = paymentSchema.parse(req.body)
   res.status(201).json(await tx((c) => recordPayment(c, p, req.user!.id)))
+})
+
+feesRouter.put('/payments/:id', requirePermission('fees.write'), async (req, res) => {
+  const p = paymentSchema.omit({ invoiceId: true }).extend({ paidOn: isoDate }).parse(req.body)
+  res.json(await tx((c) => editPayment(c, parseId(req.params.id), p, req.user!.id)))
+})
+
+feesRouter.delete('/payments/:id', requirePermission('fees.write'), async (req, res) => {
+  await tx((c) => removePayment(c, parseId(req.params.id), req.user!.id))
+  res.json({ ok: true })
 })
 
 const paymentFilter = pagination.extend({

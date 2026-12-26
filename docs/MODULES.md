@@ -30,6 +30,10 @@ CREATE INDEX hifdh_progress_student_idx ON hifdh_progress (student_id, recorded_
 
 Never edit a migration after it has been deployed. Add a new numbered file instead.
 
+A table that belongs to a student needs `student_id … REFERENCES students(id) ON DELETE CASCADE`. Deleting a student
+(`modules/trash`) follows those links, saves the rows and can put them back, so the new table is covered with no extra code.
+Check it with `node server/test/trash.e2e.mjs <base url> <database url> <admin user> <password file>` (throwaway database only).
+
 ## 2. Permissions
 
 Add the new permission strings to `shared/constants.ts`:

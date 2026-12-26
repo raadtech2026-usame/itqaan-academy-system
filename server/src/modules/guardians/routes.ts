@@ -78,7 +78,7 @@ guardiansRouter.get('/:id', async (req, res) => {
   res.json({ ...g, children: await many(CHILDREN_SQL, [id]) })
 })
 
-const guardianSchema = z.object({
+export const guardianSchema = z.object({
   fullName: z.string().trim().min(3).max(150),
   relation: optionalText(40),
   phone,
@@ -91,9 +91,9 @@ guardiansRouter.put('/:id', async (req, res) => {
   const id = parseId(req.params.id)
   const d = guardianSchema.parse(req.body)
   const g = await one(
-    `UPDATE guardians SET full_name=$1, relation=$2, phone=$3, phone_alt=$4, address=$5, notes=$6, updated_at=now()
+    `UPDATE guardians SET full_name=$1, relation=$2, phone=$3, phone_alt=$4, address=$5, notes=CASE WHEN $8 THEN $6 ELSE notes END, updated_at=now()
       WHERE id=$7 RETURNING *`,
-    [d.fullName, d.relation, d.phone, d.phoneAlt, d.address, d.notes, id],
+    [d.fullName, d.relation, d.phone, d.phoneAlt, d.address, d.notes, id, req.body.notes !== undefined],
   )
   if (!g) throw notFound('Parent')
   await logActivity({ userId: req.user!.id, action: 'guardian.update', entity: 'guardian', entityId: id, summary: `Updated parent ${d.fullName}` })

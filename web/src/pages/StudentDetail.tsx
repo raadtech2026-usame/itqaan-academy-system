@@ -1,10 +1,13 @@
-import { ArrowLeft, CalendarDays, Camera, CameraOff, FileDown, FilePlus2, HeartPulse, Pencil, Phone, ReceiptText, ShieldCheck, User, UserPlus, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRightLeft, CalendarDays, Camera, CameraOff, FileDown, FilePlus2, HeartPulse, Pencil, Phone, ReceiptText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { EnrollmentField } from '../components/CustomFields'
 import { StudentFormSections, studentFromDetail, studentPayload, type StudentFormState } from '../components/StudentForm'
 import { openPreviewTab, previewStudentFormPdf } from '../lib/pdf'
-import { FeePlanEditor, feePlanFromServer, feePlanPayload, FeeSummary, useFeeBreakdown, type FeePlanState } from '../components/FeePlanEditor'
+import { DeleteDialog } from '../components/DeleteDialog'
+import { EditFeesModal } from '../components/EditFeesModal'
+import { FamilyModal, MoveFamilyModal } from '../components/FamilyDialogs'
+import { feePlanFromServer, useFeeBreakdown } from '../components/FeePlanEditor'
 import { HifdhStudentCard } from '../components/hifdh/StudentCard'
 import { Alert, Avatar, Badge, Button, Card, ErrorState, InvoiceStatusBadge, Modal, Spinner, TableWrap, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
@@ -83,6 +86,7 @@ export default function StudentDetail() {
   const fields = useApi<EnrollmentField[]>(can('students.write') ? '/settings/enrollment-fields' : null)
   const [editOpen, setEditOpen] = useState(false)
   const [feesOpen, setFeesOpen] = useState(false)
+  const [dialog, setDialog] = useState<'parent' | 'move' | 'delete' | null>(null)
   const [busy, setBusy] = useState(false)
 
   if (error) return <ErrorState message={error.message} onRetry={reload} />
@@ -155,6 +159,7 @@ export default function StudentDetail() {
               {['active', 'inactive', 'graduated', 'withdrawn'].map((x) => <option key={x} value={x}>{t(`students.status.${x}` as never)}</option>)}
             </select>
             <Button variant="secondary" size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditOpen(true)}>{t('common.edit')}</Button>
+            <Button variant="secondary" size="sm" className="text-red-600" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setDialog('delete')}>{t('common.delete')}</Button>
           </>
         )}
         </div>
@@ -192,6 +197,12 @@ export default function StudentDetail() {
               <Info label={t('enroll.date')}>{date(s.enrollment_date, lang)}</Info>
               {s.address !== undefined && <Info label={t('enroll.address')}>{s.address}</Info>}
             </dl>
+            {can('students.write') && (
+              <div className="no-print mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                <Button variant="secondary" size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setDialog('parent')}>{t('fam.edit')}</Button>
+                <Button variant="secondary" size="sm" icon={<ArrowRightLeft className="h-3.5 w-3.5" />} onClick={() => setDialog('move')}>{t('fam.move')}</Button>
+              </div>
+            )}
           </Card>
 
           <div className="grid gap-5 lg:grid-cols-2">
@@ -369,7 +380,16 @@ export default function StudentDetail() {
       </div>
 
       {editOpen && <EditStudentModal student={s} fields={fields.data ?? []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload() }} />}
-      {feesOpen && s.feePlan && <EditFeesModal studentId={s.id} plan={s.feePlan} currency={cur} onClose={() => setFeesOpen(false)} onSaved={() => { setFeesOpen(false); reload() }} />}
+      {feesOpen && <EditFeesModal studentId={s.id} onClose={() => setFeesOpen(false)} onSaved={() => { setFeesOpen(false); reload() }} />}
+      {dialog === 'parent' && (
+        <FamilyModal
+          family={{ id: s.guardian_id, full_name: s.guardian_name ?? '', relation: s.guardian_relation, phone: s.guardian_phone ?? '', phone_alt: s.guardian_phone_alt, address: s.address ?? null }}
+          onClose={() => setDialog(null)}
+          onSaved={() => { setDialog(null); reload() }}
+        />
+      )}
+      {dialog === 'move' && <MoveFamilyModal student={s} guardianId={s.guardian_id} onClose={() => setDialog(null)} onMoved={() => { setDialog(null); reload() }} />}
+      {dialog === 'delete' && <DeleteDialog kind="student" id={s.id} onClose={() => setDialog(null)} onDeleted={() => navigate('/students', { replace: true })} />}
     </div>
   )
 }
@@ -409,58 +429,6 @@ function FeePlanReadout({ plan, currency }: { plan: NonNullable<Detail['feePlan'
         <span className="tabular font-heading text-xl font-bold text-burgundy-800">{result ? money(result.total, currency) : '—'}</span>
       </div>
     </div>
-  )
-}
-
-function EditFeesModal({ studentId, plan, currency, onClose, onSaved }: {
-  studentId: number
-  plan: NonNullable<Detail['feePlan']>
-  currency: string
-  onClose: () => void
-  onSaved: () => void
-}) {
-  const { t } = useT()
-  const toast = useToast()
-  const [state, setState] = useState<FeePlanState>(() => feePlanFromServer(plan))
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState(false)
-  const { result, error } = useFeeBreakdown(state)
-
-  async function save() {
-    setBusy(true)
-    setErrors({})
-    try {
-      await api.put(`/fees/plans/${studentId}`, feePlanPayload(state))
-      toast(t('fees.planSaved'))
-      onSaved()
-    } catch (e) {
-      setErrors((e as ApiError).fields ?? {})
-      toast((e as ApiError).message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="xl"
-      title={t('students.editFees')}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={save} loading={busy} disabled={!result}>{t('common.save')}</Button>
-        </>
-      }
-    >
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <FeePlanEditor value={state} onChange={setState} currency={currency} errors={errors} />
-        <div className="lg:sticky lg:top-0 lg:self-start">
-          <FeeSummary result={result} error={error} currency={currency} cycle={state.billingCycle} />
-        </div>
-      </div>
-    </Modal>
   )
 }
 

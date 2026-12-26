@@ -1,4 +1,4 @@
-import { Ban, Download, FilePlus2, FileText, Printer, Receipt, Search, TrendingUp, UsersRound, Wallet } from 'lucide-react'
+import { Ban, Download, FilePlus2, FileText, Pencil, Printer, Receipt, Search, Trash2, TrendingUp, UsersRound, Wallet } from 'lucide-react'
 import { isApp } from '../lib/app'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -247,6 +247,7 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
   const { data: inv, error, loading, reload } = useApi<InvoiceDetail>(`/fees/invoices/${id}`)
   const [pay, setPay] = useState({ amount: '', method: 'evc_plus', reference: '', paidOn: todayISO() })
   const [voiding, setVoiding] = useState(false)
+  const [fix, setFix] = useState<{ payment: InvoiceDetail['payments'][number]; mode: 'edit' | 'remove' } | null>(null)
   const [voidReason, setVoidReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -375,14 +376,33 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
                         {p.received_by_name && ` · ${p.received_by_name}`}
                       </div>
                     </div>
-                    <span className="tabular font-semibold text-sage-700">{money(p.amount, cur)}</span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <span className="tabular mr-1 font-semibold text-sage-700">{money(p.amount, cur)}</span>
+                      {can('fees.write') && (
+                        <>
+                          <button type="button" className="no-print rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-charcoal-900" title={t('fees.editPayment')} aria-label={`${t('fees.editPayment')}: ${p.receipt_no}`} onClick={() => setFix({ payment: p, mode: 'edit' })}><Pencil className="h-4 w-4" /></button>
+                          <button type="button" className="no-print rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" title={t('fees.removePayment')} aria-label={`${t('fees.removePayment')}: ${p.receipt_no}`} onClick={() => setFix({ payment: p, mode: 'remove' })}><Trash2 className="h-4 w-4" /></button>
+                        </>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
           )}
 
-          {can('fees.write') && inv.status !== 'void' && inv.balance > 0 && (
+          {fix && (
+            <PaymentFix
+              key={`${fix.payment.id}-${fix.mode}`}
+              {...fix}
+              max={inv.balance + fix.payment.amount}
+              currency={cur}
+              onClose={() => setFix(null)}
+              onDone={() => { setFix(null); reload(); onChanged() }}
+            />
+          )}
+
+          {!fix && can('fees.write') && inv.status !== 'void' && inv.balance > 0 && (
             <form onSubmit={recordPayment} className="no-print rounded-2xl border border-sage-200 bg-sage-50/50 p-4">
               <div className="mb-3 font-heading text-sm font-semibold text-sage-800">{t('fees.recordPayment')}</div>
               {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
@@ -422,6 +442,67 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
         </div>
       )}
     </Modal>
+  )
+}
+
+/** Correct or delete a payment that was written down wrong. */
+function PaymentFix({ payment, mode, max, currency, onClose, onDone }: {
+  payment: InvoiceDetail['payments'][number]
+  mode: 'edit' | 'remove'
+  max: number
+  currency: string
+  onClose: () => void
+  onDone: () => void
+}) {
+  const { t } = useT()
+  const toast = useToast()
+  const [f, setF] = useState({ amount: String(payment.amount), method: payment.method, paidOn: payment.paid_on, reference: payment.reference ?? '' })
+  const [busy, setBusy] = useState(false)
+
+  async function run(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      if (mode === 'remove') await api.del(`/fees/payments/${payment.id}`)
+      else await api.put(`/fees/payments/${payment.id}`, { ...f, amount: Number(f.amount), reference: f.reference || null })
+      toast(t(mode === 'remove' ? 'fees.paymentRemoved' : 'fees.paymentUpdated'))
+      onDone()
+    } catch (err) {
+      toast((err as ApiError).message, 'error')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={run} className={`no-print rounded-2xl border p-4 ${mode === 'remove' ? 'border-red-200 bg-red-50/60' : 'border-slate-200 bg-cream-50'}`}>
+      {mode === 'remove' ? (
+        <p className="text-sm text-charcoal-800">{t('fees.removePaymentAsk', { receipt: payment.receipt_no, amount: money(payment.amount, currency) })}</p>
+      ) : (
+        <>
+          <div className="mb-3 font-heading text-sm font-semibold text-charcoal-900">{t('fees.editPayment')} · {payment.receipt_no}</div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label={t('fees.amount')}>
+              <input type="number" step="0.01" min="0.01" max={max} className="input tabular" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
+            </Field>
+            <Field label={t('enroll.method')}>
+              <select className="input" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
+                {METHODS.map((m) => <option key={m} value={m}>{t(`fees.method.${m}`)}</option>)}
+              </select>
+            </Field>
+            <Field label={t('common.date')}>
+              <input type="date" max={todayISO()} className="input" value={f.paidOn} onChange={(e) => setF({ ...f, paidOn: e.target.value })} required />
+            </Field>
+            <Field label={t('enroll.reference')}>
+              <input className="input" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+            </Field>
+          </div>
+        </>
+      )}
+      <div className="mt-3 flex justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button type="submit" size="sm" variant={mode === 'remove' ? 'danger' : 'primary'} loading={busy}>{t(mode === 'remove' ? 'common.delete' : 'common.save')}</Button>
+      </div>
+    </form>
   )
 }
 

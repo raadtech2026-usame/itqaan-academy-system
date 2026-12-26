@@ -1,4 +1,4 @@
-import { Bus, Download, Search, UserPlus, Users, Utensils } from 'lucide-react'
+import { Bus, Download, Search, Trash2, UserPlus, Users, Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Spinner, TableWrap, td, th } from '../components/ui'
@@ -83,6 +83,11 @@ export default function Students() {
             <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={exportCsv}>
               {t('common.exportCsv')}
             </Button>
+            {can('students.write') && (
+              <Link to="/trash">
+                <Button variant="secondary" icon={<Trash2 className="h-4 w-4" />}>{t('trash.title')}</Button>
+              </Link>
+            )}
             {can('students.write') && (
               <Link to="/enroll">
                 <Button icon={<UserPlus className="h-4 w-4" />}>{t('students.new')}</Button>

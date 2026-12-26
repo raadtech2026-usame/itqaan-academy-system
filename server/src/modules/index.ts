@@ -14,6 +14,7 @@ import { reportsRouter } from './reports/routes.js'
 import { settingsRouter } from './settings/routes.js'
 import { studentsRouter } from './students/routes.js'
 import { platformRouter } from './platform/routes.js'
+import { trashRouter } from './trash/routes.js'
 import { usersRouter } from './users/routes.js'
 import { publicRouter, websiteRouter } from './website/routes.js'
 
@@ -40,6 +41,7 @@ export const modules: AppModule[] = [
   { name: 'staff', basePath: 'staff', router: staffRouter },
   { name: 'guardians', basePath: 'guardians', router: guardiansRouter },
   { name: 'students', basePath: 'students', router: studentsRouter },
+  { name: 'trash', basePath: 'trash', router: trashRouter },
   { name: 'fees', basePath: 'fees', router: feesRouter },
   { name: 'expenses', basePath: 'expenses', router: expensesRouter },
   { name: 'attendance', basePath: 'attendance', router: attendanceRouter },

@@ -85,6 +85,10 @@ const refused = await I('POST', '/students/enroll', { student: { ...bare, classI
 ok(refused.status === 400 && Object.keys(refused.data.error.details.fields).length === 3, 'Itqaan still needs the parent to confirm')
 ok((await sec([])).status === 200, 'the parts come back')
 ok((await N('PATCH', `/students/${e2.data.student.id}/status`, { status: 'withdrawn' })).status === 200, "a student's status changes")
+// deleting and restoring stays inside the school
+const kid0 = (await N('GET', `/students/${sid}`)).data, gone = await N('POST', '/trash', { kind: 'family', id: kid0.guardian_id })
+ok(gone.status === 201 && (await N('GET', '/students?status=all')).data.total === 0 && (await N('GET', '/trash')).data.length === 1 && (await U('GET', '/trash')).data.length === 0 && (await I('GET', '/trash')).data.length === 0 && JSON.stringify((await I('GET', '/students')).data) === JSON.stringify(iStudents) && await names(U) === 'Arday Ubax', 'a school deletes a family: only its own list changes')
+ok((await U('POST', `/trash/${gone.data.id}/restore`)).status === 404 && (await N('POST', `/trash/${gone.data.id}/restore`)).status === 200 && JSON.stringify((await N('GET', `/students/${sid}`)).data) === JSON.stringify(kid0), 'only that school can bring it back, and it comes back whole')
 // one name everywhere
 const nSchool = (await N('GET', '/settings')).data.school, row = async () => (await P('GET', '/platform/schools')).data.find((x) => x.code === 'alnuur')
 await N('PUT', '/settings/school', { ...nSchool, name: 'Machadka Nuur' }); ok((await row()).name === 'Machadka Nuur', "the owner's list follows the school's own name")

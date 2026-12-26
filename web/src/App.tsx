@@ -17,6 +17,7 @@ const Attendance = lazy(() => import('./pages/Attendance'))
 const Fees = lazy(() => import('./pages/Fees'))
 const Staff = lazy(() => import('./pages/Staff'))
 const Families = lazy(() => import('./pages/Families'))
+const Trash = lazy(() => import('./pages/Trash'))
 const Classes = lazy(() => import('./pages/Classes'))
 const Schedule = lazy(() => import('./pages/Schedule'))
 const Hifdh = lazy(() => import('./pages/Hifdh'))
@@ -83,6 +84,7 @@ export default function App() {
           <Route path="staff" element={<Guard permission="staff.manage"><Staff /></Guard>} />
           <Route path="teachers" element={<Navigate to="/staff" replace />} />
           <Route path="families" element={<Guard permission="students.write"><Families /></Guard>} />
+          <Route path="trash" element={<Guard permission="students.write"><Trash /></Guard>} />
           <Route path="classes" element={<Guard permission="classes.write"><Classes /></Guard>} />
           <Route path="reports" element={<Guard permission={REPORT_PERMISSIONS}><Reports /></Guard>} />
           <Route path="website" element={<Guard permission="website.manage"><WebsitePage /></Guard>} />

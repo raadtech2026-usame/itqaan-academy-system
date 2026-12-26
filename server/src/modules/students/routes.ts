@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { many, one, pool, type Queryable, tx } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { addDays, todayISO } from '../../lib/dates.js'
-import { badRequest, forbidden, notFound } from '../../lib/errors.js'
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js'
 import { isoDate, optionalText, pagination, parseId, phone } from '../../lib/validate.js'
 import { currentSchool } from '../../schools/context.js'
 import { requireAuth, requirePermission, type SessionUser } from '../auth/middleware.js'
@@ -12,7 +12,8 @@ import { can, seesAllClasses } from '../auth/permissions.js'
 import { createInvoiceForStudent, feePlanSchema, getFeePlan, periodSchema, recordPayment, upsertFeePlan } from '../fees/service.js'
 import { getSetting, listEnrollmentFields, validateCustomFields } from '../settings/service.js'
 import { TEMPERAMENTS, type FormSectionKey } from '../../../../shared/constants.js'
-import { upsertGuardian } from '../guardians/service.js'
+import { guardianSchema } from '../guardians/routes.js'
+import { PHONE_KEY_SQL, phoneKey, upsertGuardian } from '../guardians/service.js'
 
 export const studentsRouter = Router()
 studentsRouter.use(requireAuth, requirePermission('students.read'))
@@ -429,6 +430,36 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
     return r
   })
   res.json(row)
+})
+
+/**
+ * Take a child out of this family and put them under another parent: one already registered, or a new one.
+ * A new parent is always a new record, even with a phone number that another parent has.
+ */
+studentsRouter.post('/:id/family', requirePermission('students.write'), async (req, res) => {
+  const id = parseId(req.params.id)
+  const d = z.union([z.object({ guardianId: z.coerce.number().int().positive() }), z.object({ guardian: guardianSchema })]).parse(req.body)
+  const guardianId = await tx(async (c) => {
+    const s = await one('SELECT full_name, class_id, guardian_id FROM students WHERE id = $1 FOR UPDATE', [id], c)
+    if (!s) throw notFound('Student')
+    await assertStudentClass(req.user!, s.class_id, c)
+    let to: { id: number; full_name: string } | null
+    if ('guardianId' in d) {
+      to = await one<{ id: number; full_name: string }>('SELECT id, full_name FROM guardians WHERE id = $1 FOR UPDATE', [d.guardianId], c)
+      if (!to) throw notFound('Parent')
+      if (to.id === s.guardian_id) throw conflict('The child is already under this parent')
+    } else {
+      const g = d.guardian
+      const same = await one(`SELECT 1 FROM guardians WHERE lower(full_name) = lower($1) AND ${PHONE_KEY_SQL('phone')} = $2`, [g.fullName, phoneKey(g.phone)], c)
+      if (same) throw conflict('This parent is already registered. Choose them from the list.')
+      to = await one<{ id: number; full_name: string }>('INSERT INTO guardians (full_name, relation, phone, phone_alt, address, notes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, full_name', [g.fullName, g.relation, g.phone, g.phoneAlt, g.address, g.notes], c)
+    }
+    await c.query('UPDATE students SET guardian_id = $1, updated_at = now() WHERE id = $2', [to!.id, id])
+    await c.query('DELETE FROM guardians g WHERE g.id = $1 AND NOT EXISTS (SELECT 1 FROM students WHERE guardian_id = g.id)', [s.guardian_id])
+    await logActivity({ userId: req.user!.id, action: 'student.family', entity: 'student', entityId: id, summary: `${s.full_name} → ${to!.full_name}` }, c)
+    return to!.id
+  })
+  res.json({ guardianId })
 })
 
 studentsRouter.patch('/:id/status', requirePermission('students.write'), async (req, res) => {

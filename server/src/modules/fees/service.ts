@@ -186,9 +186,14 @@ export async function createInvoiceForStudent(
       inv.id, x.type, LINE_LABELS[x.type], fromCents(toCents(x.amount)),
     ])
   }
+  await insertPlanLines(db, inv.id, plan, b)
+  return inv
+}
+
+async function insertPlanLines(db: Queryable, invoiceId: number, plan: FeePlanInput, b: FeeBreakdown) {
   for (const line of b.lines) {
     await db.query('INSERT INTO invoice_items (invoice_id, item_type, description, amount) VALUES ($1,$2,$3,$4)', [
-      inv.id,
+      invoiceId,
       line.type,
       line.type === 'discount' && plan.discountReason
         ? `${LINE_LABELS.discount} — ${plan.discountReason}`
@@ -198,7 +203,40 @@ export async function createInvoiceForStudent(
       line.amount,
     ])
   }
-  return inv
+}
+
+/**
+ * The student's newest invoice, if a change of fees can still go into it: money is still owed on it
+ * (or it was for nothing). Older invoices and settled ones stay as they were.
+ */
+export const latestInvoice = (db: Queryable, studentId: number) =>
+  one<{ id: number; invoice_no: string; period: string; total: number; amount_paid: number }>(
+    `SELECT id, invoice_no, period, total, amount_paid FROM (
+        SELECT * FROM invoices WHERE student_id = $1 AND status <> 'void' ORDER BY issue_date DESC, id DESC LIMIT 1) i
+      WHERE amount_paid < total OR total = 0`,
+    [studentId],
+    db,
+  )
+
+/** Rewrites the newest open invoice with the new plan; one-time charges (registration) on it are kept. */
+export async function applyPlanToInvoice(db: pg.PoolClient, studentId: number, plan: FeePlanInput, userId: number) {
+  const latest = await latestInvoice(db, studentId)
+  if (!latest) throw badRequest('There is no open invoice to change')
+  const inv = await one('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [latest.id], db)
+  if (periodCycle(inv.period) !== plan.billingCycle) throw badRequest('The open invoice is for another kind of period. Save without changing it.')
+  const b = breakdownFor(plan)
+  await db.query(`DELETE FROM invoice_items WHERE invoice_id = $1 AND item_type IN ('tuition', 'bus', 'food', 'discount', 'adjustment')`, [inv.id])
+  const extra = await one<{ n: number }>('SELECT COALESCE(sum(amount), 0) AS n FROM invoice_items WHERE invoice_id = $1', [inv.id], db)
+  const total = fromCents(toCents(b.total) + toCents(extra!.n))
+  if (toCents(total) < toCents(inv.amount_paid)) {
+    throw badRequest(`${inv.amount_paid.toFixed(2)} is already paid on ${inv.invoice_no}, more than the new total`)
+  }
+  await insertPlanLines(db, inv.id, plan, b)
+  await db.query('UPDATE invoices SET subtotal=$1, discount=$2, total=$3, status=$4, updated_at=now() WHERE id=$5', [
+    fromCents(toCents(b.subtotal) + toCents(extra!.n)), fromCents(toCents(b.discount) - toCents(b.adjustment)), total, total === 0 ? 'paid' : invoiceStatus(total, inv.amount_paid), inv.id,
+  ])
+  await logActivity({ userId, action: 'invoice.update', entity: 'invoice', entityId: inv.id, summary: `${inv.invoice_no}: ${inv.total.toFixed(2)} → ${total.toFixed(2)}` }, db)
+  return inv.invoice_no as string
 }
 
 /**
@@ -287,4 +325,39 @@ export async function recordPayment(db: pg.PoolClient, p: PaymentInput, userId: 
     db,
   )
   return payment
+}
+
+/** The payment and its invoice, both locked. */
+async function lockPayment(db: pg.PoolClient, id: number) {
+  const ref = await one<{ invoice_id: number }>('SELECT invoice_id FROM payments WHERE id = $1', [id], db)
+  const inv = ref && (await one('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [ref.invoice_id], db))
+  const payment = inv && (await one('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [id], db))
+  if (!payment) throw notFound('Payment')
+  return { payment, inv }
+}
+
+async function setPaid(db: pg.PoolClient, inv: { id: number; total: number }, paidCents: number) {
+  const paid = fromCents(paidCents)
+  await db.query('UPDATE invoices SET amount_paid=$1, status=$2, updated_at=now() WHERE id=$3', [paid, invoiceStatus(inv.total, paid), inv.id])
+}
+
+/** Correct a payment that was written down wrong. The receipt number stays. */
+export async function editPayment(db: pg.PoolClient, id: number, p: Omit<PaymentInput, 'invoiceId'> & { paidOn: string }, userId: number) {
+  const { payment, inv } = await lockPayment(db, id)
+  const others = toCents(inv.amount_paid) - toCents(payment.amount)
+  if (others + toCents(p.amount) > toCents(inv.total)) {
+    throw badRequest(`The most this payment can be is ${fromCents(toCents(inv.total) - others).toFixed(2)}`, { fields: { amount: 'More than the invoice' } })
+  }
+  const r = await one('UPDATE payments SET amount=$1, method=$2, reference=$3, paid_on=$4 WHERE id=$5 RETURNING *', [p.amount, p.method, p.reference, p.paidOn, id], db)
+  await setPaid(db, inv, others + toCents(p.amount))
+  await logActivity({ userId, action: 'payment.update', entity: 'payment', entityId: id, summary: `${payment.receipt_no}: ${payment.amount.toFixed(2)} → ${p.amount.toFixed(2)}`, details: { before: payment } }, db)
+  return r
+}
+
+/** A payment that never happened. What it said stays in the activity log. */
+export async function removePayment(db: pg.PoolClient, id: number, userId: number) {
+  const { payment, inv } = await lockPayment(db, id)
+  await db.query('DELETE FROM payments WHERE id = $1', [id])
+  await setPaid(db, inv, toCents(inv.amount_paid) - toCents(payment.amount))
+  await logActivity({ userId, action: 'payment.delete', entity: 'payment', entityId: id, summary: `Deleted ${payment.receipt_no}: ${payment.amount.toFixed(2)} (${inv.invoice_no})`, details: { before: payment } }, db)
 }

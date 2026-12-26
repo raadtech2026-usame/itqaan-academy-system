@@ -256,6 +256,22 @@ const SECTIONS: Section[] = [
     steps: [
       ['Lacagaha → samee biilasha bisha oo diiwaangeli lacagaha la helay.', 'Fees → generate the month\'s invoices and record payments received.'],
       ['Warbixinno → dooro warbixinta, taariikhda, kadibna soo saar ama daabac.', 'Reports → pick a report and dates, then export or print.'],
+      ['Lacagta ardayga: Waalidiinta → calaamadda boorsada ee magaca cunugga hortiisa ah. Dooro in biilka furanna sidaas loo beddelo.', 'A child\'s fee: Families → the wallet next to the child\'s name. Choose whether the open invoice changes too.'],
+      ['Lacag si khaldan loo qoray: fur biilka, kadibna qalinka ku sax ama qashinka ku tirtir.', 'A payment written down wrong: open the invoice, then correct it with the pencil or remove it with the bin.'],
+    ],
+  },
+  {
+    id: 'a-families',
+    role: 'admin',
+    icon: UsersRound,
+    title: ['Waalidiinta: beddel, ka saar, tirtir, soo celi', 'Families: edit, move, delete, restore'],
+    intro: ['Waalidiinta → waalid kasta iyo carruurtiisa. Hawlahan waxaa sidoo kale laga heli karaa bogga ardayga.', 'Families → each parent with their children. The same actions are on the student\'s page.'],
+    to: '/families',
+    steps: [
+      ['"Beddel" waxay furaysaa xogta waalidka. Isbeddelku wuxuu gaarayaa carruurtiisa oo dhan.', '"Edit" opens the parent\'s details. The change reaches all of their children.'],
+      ['Labada fallaar ee cunugga hortiisa ah: ka saar waalidkan oo u wareeji waalid kale ama mid cusub. Lacagtiisa iyo xaadirintiisu ma lumaan.', 'The two arrows next to a child: move them to another parent or a new one. Fees and attendance are kept.'],
+      ['Qashinka cunugga hortiisa ah wuxuu tirtiraa cunugga keliya. Kan kaarka hoostiisa ah wuxuu tirtiraa waalidka iyo carruurtiisa oo dhan.', 'The bin next to a child deletes that child only. The one at the bottom of the card deletes the parent with all children.'],
+      ['"La tirtiray (Draft)" → "Soo celi" waxay soo celinaysaa wax walba: xaadirinta, lacagaha iyo waxbarashada.', '"Deleted (draft)" → "Restore" brings everything back: attendance, fees and learning.'],
     ],
   },
   {
