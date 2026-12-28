@@ -4,6 +4,7 @@ import { VIDEO_MAX_BYTES, mergeWebsite } from '../../../../shared/website.js'
 import { many, one, query } from '../../db.js'
 import { logActivity } from '../../lib/activity.js'
 import { badRequest, notFound } from '../../lib/errors.js'
+import { decodePicture } from '../../lib/images.js'
 import { parseByteRange } from '../../lib/range.js'
 import { parseId } from '../../lib/validate.js'
 import { requireAuth, requirePermission } from '../auth/middleware.js'
@@ -99,21 +100,9 @@ const uploadSchema = z.object({
   height: z.number().int().positive().max(10000).optional(),
 })
 
-const SIGNATURES: Record<string, (b: Buffer) => boolean> = {
-  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
-  'image/webp': (b) => b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP',
-}
-
 websiteRouter.post('/media', express.json({ limit: '8mb' }), async (req, res) => {
   const body = uploadSchema.parse(req.body)
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(body.data)
-  if (!m) throw badRequest('Only JPEG, PNG or WebP pictures can be uploaded')
-  const mime = m[1]
-  const buf = Buffer.from(m[2], 'base64')
-  if (!buf.length || buf.length > MAX_IMAGE_BYTES) throw badRequest('The picture must be smaller than 5 MB')
-  // Trust the bytes, not the label.
-  if (!SIGNATURES[mime](buf)) throw badRequest('The file is not a valid picture')
+  const { mime, data: buf } = decodePicture(body.data, MAX_IMAGE_BYTES, 'The picture must be smaller than 5 MB')
   const row = await one<{ id: number }>(
     'INSERT INTO website_media (mime, data, bytes, width, height, name, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
     [mime, buf, buf.length, body.width ?? null, body.height ?? null, body.name, req.user!.id],

@@ -12,7 +12,7 @@ const client = () => { let cookie = ''; return async (method, path, body) => {
 const db = new pg.Client(DB); await db.connect()
 const A = client(); let l = await A('POST', '/auth/login', { username: USER, password: PW }); if (l.status !== 200) throw new Error('login ' + l.status)
 // every row of every table that deleting may touch
-const TABLES = ['guardians', 'students', 'student_fee_plans', 'invoices', 'invoice_items', 'payments', 'attendance_records', 'student_hifdh_plans', 'hifdh_entries', 'hifdh_exams', 'hifdh_level_log', 'hifdh_subac_sessions', 'hifdh_subac_results']
+const TABLES = ['guardians', 'students', 'student_fee_plans', 'invoices', 'invoice_items', 'payments', 'attendance_records', 'student_hifdh_plans', 'hifdh_entries', 'hifdh_exams', 'hifdh_level_log', 'hifdh_subac_sessions', 'hifdh_subac_results', 'student_photos']
 const snap = async () => { const o = {}; for (const t of TABLES) o[t] = (await db.query(`SELECT to_jsonb(x)::text AS r FROM ${t} x ORDER BY 1`)).rows.map((x) => x.r); return o }
 const same = (a, b) => { const d = TABLES.filter((t) => JSON.stringify(a[t]) !== JSON.stringify(b[t])); if (d.length) console.log('   differs:', d.join()); return !d.length }
 const today = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10)
@@ -26,6 +26,8 @@ for (const s of [a1, a2, b1]) {
   await db.query(`INSERT INTO attendance_records (student_id, class_id, attendance_date, status) SELECT $1, $2, $3::date - g, 'present' FROM generate_series(0, 4) g`, [s.id, s.class_id, today])
   await db.query(`INSERT INTO hifdh_level_log (student_id, level_name, started_on) VALUES ($1, 'Mustawa', $2)`, [s.id, today])
 }
+const pic = (n) => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 7)]).toString('base64')
+if ((await A('PUT', `/photos/${a1.id}`, { photo: pic(9000), thumb: pic(900) })).status !== 200) throw new Error('photo')
 const ses = (await db.query('INSERT INTO hifdh_subac_sessions (class_id, session_date, juz_from, juz_to) VALUES ($1, $2, 1, 1) RETURNING id', [c1, today])).rows[0].id
 await db.query('INSERT INTO hifdh_subac_results (session_id, student_id, mistakes) VALUES ($1,$2,2),($1,$3,1)', [ses, a1.id, b1.id])
 const seen = async () => JSON.stringify(await Promise.all(['/students?status=all', '/guardians', '/fees/invoices?pageSize=200', '/fees/payments', '/fees/summary', '/dashboard/summary', `/attendance/sheet?classId=${c1}&date=${today}`, '/reports/balances', '/reports/roster', '/reports/health', `/reports/overview?from=${today}&to=${today}`, `/reports/payments?from=${today}&to=${today}`, `/reports/attendance?from=${today}&to=${today}`].map(async (p) => { const r = await A('GET', p); if (r.status !== 200) throw new Error(p + ' ' + r.status + JSON.stringify(r.data)); if (r.data?.activity) r.data.activity = null /* who did what: the administrator's log keeps the name */; return [p, r.data] })))

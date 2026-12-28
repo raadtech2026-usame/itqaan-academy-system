@@ -12,6 +12,7 @@ import { useAuth } from '../lib/auth'
 import { money } from '../lib/format'
 import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
+import { loadPhotos, type NewPhoto } from '../lib/photos'
 import { useToast } from '../lib/toast'
 import { openPreviewTab, previewStudentFormPdf } from '../lib/pdf'
 
@@ -51,6 +52,7 @@ export default function Enroll() {
   const currency = app?.currency ?? 'USD'
 
   const [student, setStudent] = useState<StudentFormState>(emptyStudent)
+  const [photo, setPhoto] = useState<NewPhoto | null>(null)
   const [fee, setFee] = useState<FeePlanState | null>(null)
   const [tuitionTouched, setTuitionTouched] = useState(false)
   const [createInvoice, setCreateInvoice] = useState(true)
@@ -129,12 +131,14 @@ export default function Enroll() {
     try {
       const r = await api.post<EnrollResult>('/students/enroll', {
         student: studentPayload(student),
+        photo,
         feePlan: feePlanPayload(fee),
         registrationFee: billing ? regAmount : 0,
         invoice: { create: billing && invoiceOn },
         payment: canTakePayment && invoiceOn && Number(payNow.amount) > 0 ? { amount: Number(payNow.amount), method: payNow.method, reference: payNow.reference || null } : undefined,
       })
       setDone(r)
+      if (photo) await loadPhotos()
       toast(t('enroll.success', { name: r.student.full_name }))
       window.scrollTo({ top: 0, behavior: 'smooth' })
       // The registration form opens for printing so the parent can sign it.
@@ -155,6 +159,7 @@ export default function Enroll() {
     const prev = student
     setDone(null)
     setPrintBlocked(false)
+    setPhoto(null)
     setErrors({})
     setFormError(null)
     if (params.get('guardianId')) setParams({}, { replace: true })
@@ -189,8 +194,9 @@ export default function Enroll() {
     return (
       <div className="mx-auto max-w-xl animate-fade-up py-8">
         <div className="card p-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-sage-50 text-sage-500">
-            <CheckCircle2 className="h-9 w-9" />
+          <div className="mx-auto mb-4 flex h-16 items-center justify-center gap-3 text-sage-500">
+            {photo && <img src={photo.photo} alt="" className="h-16 w-16 rounded-full object-cover" />}
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-sage-50"><CheckCircle2 className="h-9 w-9" /></span>
           </div>
           <h1 className="font-heading text-2xl font-bold text-charcoal-900">{t('enroll.successTitle')}</h1>
           <p className="mt-2 text-slate-600">{t('enroll.success', { name: done.student.full_name })}</p>
@@ -235,7 +241,7 @@ export default function Enroll() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-5">
-          <StudentFormSections value={student} onChange={changeStudent} errors={errors} classes={classes.data ?? []} fields={fields.data ?? []} mode="enroll" />
+          <StudentFormSections value={student} onChange={changeStudent} errors={errors} classes={classes.data ?? []} fields={fields.data ?? []} mode="enroll" photo={photo} onPhoto={setPhoto} />
 
           {billing && <FormSection id="s8" n={nums.fees!} icon={<ReceiptText className="h-[18px] w-[18px]" />} title={t('form.s8')}>
             <div className="mb-4 rounded-2xl border border-amberGold-200 bg-amberGold-50/50 p-4">

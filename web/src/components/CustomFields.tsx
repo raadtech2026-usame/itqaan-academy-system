@@ -1,3 +1,4 @@
+import type { FieldSection } from '@shared/constants'
 import { useT } from '../lib/i18n'
 
 export interface EnrollmentField {
@@ -10,6 +11,8 @@ export interface EnrollmentField {
   is_required: boolean
   is_active: boolean
   sort_order: number
+  /** The part of the form it belongs to. */
+  section: FieldSection
 }
 
 /** Renders one admin-defined enrollment field. */

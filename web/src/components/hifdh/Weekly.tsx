@@ -77,7 +77,7 @@ export function Weekly({ classId, groupId }: { classId: string; groupId: string 
                     </td>
                     <td className={td}>
                       <Link to={`/hifdh/student/${r.studentId}/week?date=${data?.weekStart}`} className="flex items-center gap-2.5">
-                        <Avatar name={r.fullName} size="sm" />
+                        <Avatar student={r.studentId} name={r.fullName} size="sm" />
                         <span>
                           <span className="block text-sm font-semibold text-charcoal-900 hover:text-burgundy-800">{r.fullName}</span>
                           {r.groupName && <span className="block text-[11px] text-slate-500">{r.groupName}</span>}

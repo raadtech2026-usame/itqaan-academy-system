@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { FormSectionKey } from '@shared/constants'
+import type { FieldMode, FormFieldKey, FormSectionKey } from '@shared/constants'
 import type { SchoolModule } from '@shared/schools'
 import { isApp, setToken } from './app'
 import { applyBrand, brand } from './brand'
+import { clearPhotos, loadPhotos } from './photos'
 import { api, ApiError, setForbiddenHandler, setUnauthorizedHandler } from './api'
 
 export interface User {
@@ -31,6 +32,8 @@ export interface AppSettings {
   modules: SchoolModule[]
   /** Parts of the enrollment form this school does not use. */
   hiddenSections?: FormSectionKey[]
+  /** How each built-in question of that form is asked. */
+  fieldModes?: Record<FormFieldKey, FieldMode>
   currency: string
   teacherAttendanceEditDays: number
 }
@@ -112,6 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setUser, attempt])
 
   const signedIn = Boolean(user)
+  const account = user && !user.mustChangePassword ? `${user.school}/${user.id}` : null
+  useEffect(() => {
+    if (!account) return
+    loadPhotos()
+    return clearPhotos
+  }, [account])
   const lastCheck = useRef(0)
   const refreshUser = useCallback(
     (force = false) => {
@@ -128,7 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Check on coming back to the tab, every minute while it is open, and whenever the server says "not allowed".
   useEffect(() => {
     if (!signedIn) return
-    const check = () => document.visibilityState === 'visible' && refreshUser()
+    const check = () => {
+      if (document.visibilityState !== 'visible') return
+      refreshUser()
+      loadPhotos(120_000)
+    }
     const timer = setInterval(check, 60_000)
     document.addEventListener('visibilitychange', check)
     window.addEventListener('focus', check)

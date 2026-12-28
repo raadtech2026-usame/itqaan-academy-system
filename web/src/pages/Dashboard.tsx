@@ -428,7 +428,7 @@ function SchoolDashboard() {
             <ul className="divide-y divide-slate-100">
               {recentPayments.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 px-5 py-3">
-                  <Avatar name={p.student_name} size="sm" tone="sage" />
+                  <Avatar student={p.student_id} name={p.student_name} size="sm" tone="sage" />
                   <div className="min-w-0 flex-1">
                     <Link to={`/students/${p.student_id}`} className="block truncate text-sm font-semibold text-charcoal-900 hover:text-burgundy-800">
                       {p.student_name}
@@ -567,7 +567,7 @@ function TeacherDashboard() {
               {data.frequentAbsence.map((s) => (
                 <li key={s.id}>
                   <Link to={can('students.read') ? `/students/${s.id}` : '/attendance'} className="flex items-center gap-3 px-5 py-3 hover:bg-cream-50">
-                    <Avatar name={s.full_name} size="sm" />
+                    <Avatar student={s.id} name={s.full_name} size="sm" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-charcoal-900">{s.full_name}</div>
                       <div className="text-[11px] text-slate-500">{s.class_name}</div>

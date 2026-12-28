@@ -183,3 +183,79 @@ export function formNumbers(hidden: readonly FormSectionKey[]): Partial<Record<F
   const shown = ['child', ...FORM_SECTIONS.filter((k) => !hidden.includes(k)), 'fees'] as const
   return Object.fromEntries(shown.map((k, i) => [k, i + 1]))
 }
+
+/** required = must be answered when a child is enrolled; off = not on this school's form. */
+export const FIELD_MODES = ['required', 'optional', 'off'] as const
+export type FieldMode = (typeof FIELD_MODES)[number]
+/** Where a question of the form stands. */
+export const FIELD_SECTIONS = ['child', ...FORM_SECTIONS] as const
+export type FieldSection = (typeof FIELD_SECTIONS)[number]
+
+/** Without these a child cannot be registered: brothers and sisters are found by the parent's phone. */
+export const FIXED_FIELDS = [
+  ['fullName', 'form.childName'],
+  ['gender', 'enroll.gender'],
+  ['classId', 'common.class'],
+  ['guardianName', 'form.parentName'],
+  ['guardianPhone', 'form.parentPhone'],
+] as const
+
+/** The built-in questions a school may require, leave optional or take off the form: [key, part, label, usual mode]. */
+export const FORM_FIELDS = [
+  ['photo', 'child', 'photo.title', 'optional'],
+  ['dateOfBirth', 'child', 'form.dob', 'optional'],
+  ['enrollmentDate', 'child', 'enroll.date', 'optional'],
+  ['guardianRelation', 'child', 'enroll.relation', 'optional'],
+  ['guardianPhoneAlt', 'child', 'enroll.phoneAlt', 'optional'],
+  ['address', 'child', 'enroll.address', 'optional'],
+  ['pickupName', 'pickup', 'form.pickupName', 'optional'],
+  ['pickupRelation', 'pickup', 'form.pickupRelation', 'optional'],
+  ['pickupPhone', 'pickup', 'form.pickupPhone', 'optional'],
+  ['emergencyContactName', 'pickup', 'form.emergencyName', 'optional'],
+  ['emergencyContactPhone', 'pickup', 'form.emergencyPhone', 'optional'],
+  ['quranLevel', 'learning', 'form.quranLevel', 'optional'],
+  ['currentSurahs', 'learning', 'form.currentSurahs', 'optional'],
+  ['canReadQuran', 'learning', 'form.canReadQuran', 'optional'],
+  ['temperament', 'character', 'form.temperament', 'optional'],
+  ['likes', 'character', 'form.likes', 'optional'],
+  ['dislikes', 'character', 'form.dislikes', 'optional'],
+  ['medicalNotes', 'health', 'form.illness', 'optional'],
+  ['regularMedication', 'health', 'form.medication', 'optional'],
+  ['thingsToAvoid', 'health', 'form.avoid', 'optional'],
+  ['allergies', 'health', 'form.allergies', 'optional'],
+  ['notes', 'other', 'form.parentNotes', 'optional'],
+  ['consentInfoAccurate', 'consent', 'form.c1', 'required'],
+  ['consentNotifyChanges', 'consent', 'form.c2', 'required'],
+  ['consentDataUse', 'consent', 'form.c3', 'required'],
+  ['consentMedia', 'consent', 'form.media', 'optional'],
+  ['signedBy', 'consent', 'form.signedBy', 'optional'],
+  ['signedOn', 'consent', 'form.signedOn', 'optional'],
+] as const satisfies readonly (readonly [string, FieldSection, string, FieldMode])[]
+export type FormFieldKey = (typeof FORM_FIELDS)[number][0]
+export const FORM_FIELD_KEYS = FORM_FIELDS.map((f) => f[0]) as [FormFieldKey, ...FormFieldKey[]]
+/** A parent may always refuse pictures of the child, so that answer is never forced. */
+export const NEVER_REQUIRED: readonly string[] = ['consentMedia'] satisfies FormFieldKey[]
+
+export interface FormConfig {
+  hidden: readonly FormSectionKey[]
+  fields?: Partial<Record<FormFieldKey, FieldMode>>
+}
+/** How every built-in question is asked at this school. */
+export function fieldModes(form: FormConfig): Record<FormFieldKey, FieldMode> {
+  return Object.fromEntries(
+    FORM_FIELDS.map(([key, section, , usual]) => {
+      if (section !== 'child' && form.hidden.includes(section)) return [key, 'off']
+      const mode = form.fields?.[key] ?? usual
+      return [key, mode === 'required' && NEVER_REQUIRED.includes(key) ? 'optional' : mode]
+    }),
+  ) as Record<FormFieldKey, FieldMode>
+}
+/** Unanswered: nothing written, nothing chosen or a box not ticked ("no" is an answer where it can be chosen). */
+export const isUnanswered = (key: string, v: unknown): boolean =>
+  v === null || v === undefined || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (v === false && key !== 'canReadQuran')
+
+/** Parts left with no question at all are not shown either. `added` = parts holding a question the school added. */
+export function hiddenParts(form: FormConfig, added: readonly string[]): FormSectionKey[] {
+  const modes = fieldModes(form)
+  return FORM_SECTIONS.filter((s) => form.hidden.includes(s) || (!added.includes(s) && FORM_FIELDS.every(([k, sec]) => sec !== s || modes[k] === 'off')))
+}

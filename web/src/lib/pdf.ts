@@ -6,7 +6,9 @@ import { isApp, saveFile } from './app'
 import { accentRgb, brand, logoUrl, primaryDarkRgb, primaryRgb } from './brand'
 import type { AppSettings } from './auth'
 import { date as fmtDate, money } from './format'
-import { formNumbers } from '@shared/constants'
+import { fieldModes, formNumbers, isUnanswered, type FieldSection, type FormFieldKey } from '@shared/constants'
+import type { EnrollmentField } from '../components/CustomFields'
+import { photoForPrint } from './photos'
 import type { TKey } from './i18n'
 
 // jspdf-autotable's package "exports" points bundlers at its UMD/CommonJS build, so the default
@@ -263,6 +265,24 @@ export class PdfReport {
     this.y += 1
   }
 
+  /** The student's picture with the name beside it. */
+  person(img: string, name: string, line: string) {
+    const d = this.doc
+    this.ensure(32)
+    d.addImage(img, 'JPEG', this.margin, this.y - 2, 27, 27)
+    d.setDrawColor(...LINE)
+    d.rect(this.margin, this.y - 2, 27, 27)
+    d.setFont('helvetica', 'bold')
+    d.setFontSize(14)
+    d.setTextColor(...INK)
+    d.text(d.splitTextToSize(clean(name), this.width - this.margin * 2 - 34).slice(0, 2), this.margin + 33, this.y + 9)
+    d.setFont('helvetica', 'normal')
+    d.setFontSize(9.5)
+    d.setTextColor(...MUTED)
+    d.text(clean(line), this.margin + 33, this.y + 22)
+    this.y += 30
+  }
+
   checkbox(checked: boolean, text: string) {
     const d = this.doc
     const lines = d.splitTextToSize(clean(text), this.width - this.margin * 2 - 8)
@@ -423,6 +443,7 @@ interface StudentDetailForPdf {
   things_to_avoid: string | null
   allergies: string | null
   notes?: string | null
+  custom_fields?: Record<string, unknown>
   consent_info_accurate: boolean
   consent_notify_changes: boolean
   consent_data_use: boolean
@@ -445,7 +466,19 @@ interface StudentDetailForPdf {
 
 /** Builds the enrollment form PDF and shows it in a preview tab (opened in the click), ready to print & sign. */
 export async function previewStudentFormPdf(win: Window | null, studentId: number, app: AppSettings | null, t: T) {
-  const s = await api.get<StudentDetailForPdf>(`/students/${studentId}`)
+  const [s, defs, photo] = await Promise.all([
+    api.get<StudentDetailForPdf>(`/students/${studentId}`),
+    api.get<EnrollmentField[]>('/settings/enrollment-fields', { active: 1 }).catch(() => []),
+    photoForPrint(studentId),
+  ])
+  const modes = app?.fieldModes ?? fieldModes({ hidden: app?.hiddenSections ?? [] })
+  /** A question that is not on the form is printed only where it was answered before. */
+  const ask = (k: FormFieldKey, label: string, v: string | null | undefined): [string, string | null | undefined][] => (modes[k] !== 'off' || !isUnanswered(k, v) ? [[label, v]] : [])
+  const added = (section: FieldSection): [string, string][] =>
+    !s.custom_fields ? [] : defs.filter((f) => f.section === section).map((f) => {
+      const v = s.custom_fields![f.field_key]
+      return [f.label_so, typeof v === 'boolean' ? yesNo(v) : String(v ?? '')]
+    })
   const cur = app?.currency ?? 'USD'
   const yesNo = (v: boolean | null) => (v === null ? '-' : v ? t('common.yes') : t('common.no'))
   const nums = formNumbers(app?.hiddenSections ?? [])
@@ -456,59 +489,65 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
     footerNote: s.admission_no,
   })
 
+  if (photo) pdf.person(photo, s.full_name, `${s.admission_no}   |   ${s.class_name ?? '-'}`)
   pdf.section(`1. ${t('form.s1')}`)
   pdf.fields([
     [t('form.childName'), s.full_name],
-    [t('form.dob'), s.date_of_birth ? fmtDate(s.date_of_birth, 'so') : null],
+    ...ask('dateOfBirth', t('form.dob'), s.date_of_birth ? fmtDate(s.date_of_birth, 'so') : null),
     [t('enroll.gender'), s.gender === 'male' ? t('students.male') : t('students.female')],
     [t('common.class'), s.class_name],
     [t('form.parentName'), [s.guardian_name, s.guardian_relation && `(${s.guardian_relation})`].filter(Boolean).join(' ')],
     [t('form.parentPhone'), [s.guardian_phone, s.guardian_phone_alt].filter(Boolean).join('  /  ')],
-    [t('enroll.address'), s.address],
+    ...ask('address', t('enroll.address'), s.address),
+    ...added('child'),
   ])
 
   if (nums.pickup) {
     pdf.section(`${nums.pickup}. ${t('form.s2')}`)
     pdf.fields([
-      [t('form.pickupName'), s.pickup_name],
-      [t('form.pickupRelation'), s.pickup_relation],
-      [t('form.pickupPhone'), s.pickup_phone],
-      [t('form.emergencyName'), [s.emergency_contact_name, s.emergency_contact_phone].filter(Boolean).join('  -  ')],
+      ...ask('pickupName', t('form.pickupName'), s.pickup_name),
+      ...ask('pickupRelation', t('form.pickupRelation'), s.pickup_relation),
+      ...ask('pickupPhone', t('form.pickupPhone'), s.pickup_phone),
+      ...ask(modes.emergencyContactName === 'off' ? 'emergencyContactPhone' : 'emergencyContactName', t('form.emergencyName'), [s.emergency_contact_name, s.emergency_contact_phone].filter(Boolean).join('  -  ')),
+      ...added('pickup'),
     ])
   }
 
   if (nums.learning) {
     pdf.section(`${nums.learning}. ${t('form.s3')}`)
     pdf.fields([
-      [t('form.quranLevel'), s.quran_level],
-      [t('form.currentSurahs'), s.current_surahs],
-      [t('form.canReadQuran'), yesNo(s.can_read_quran)],
+      ...ask('quranLevel', t('form.quranLevel'), s.quran_level),
+      ...ask('currentSurahs', t('form.currentSurahs'), s.current_surahs),
+      ...ask('canReadQuran', t('form.canReadQuran'), s.can_read_quran === null ? null : yesNo(s.can_read_quran)),
+      ...added('learning'),
     ])
   }
 
   if (nums.character) {
     pdf.section(`${nums.character}. ${t('form.s4')}`)
     pdf.fields([
-      [t('form.temperament'), (s.temperament ?? []).map((k) => t(`form.temp.${k}` as TKey)).join(', ')],
-      ['', ''],
-      [t('form.likes'), s.likes],
-      [t('form.dislikes'), s.dislikes],
+      ...ask('temperament', t('form.temperament'), (s.temperament ?? []).map((k) => t(`form.temp.${k}` as TKey)).join(', ')),
+      ...ask('likes', t('form.likes'), s.likes),
+      ...ask('dislikes', t('form.dislikes'), s.dislikes),
+      ...added('character'),
     ])
   }
 
   if (nums.health) {
     pdf.section(`${nums.health}. ${t('form.s5')}`)
     pdf.fields([
-      [t('form.illness'), s.medical_notes],
-      [t('form.medication'), s.regular_medication],
-      [t('form.avoid'), s.things_to_avoid],
-      [t('form.allergies'), s.allergies],
+      ...ask('medicalNotes', t('form.illness'), s.medical_notes),
+      ...ask('regularMedication', t('form.medication'), s.regular_medication),
+      ...ask('thingsToAvoid', t('form.avoid'), s.things_to_avoid),
+      ...ask('allergies', t('form.allergies'), s.allergies),
+      ...added('health'),
     ])
   }
 
   if (nums.other) {
     pdf.section(`${nums.other}. ${t('form.s6')}`)
-    pdf.paragraph(s.notes || '-', 9.5)
+    if (modes.notes !== 'off' || s.notes) pdf.paragraph(s.notes || '-', 9.5)
+    pdf.fields(added('other'))
   }
 
   if (s.feePlan) {
@@ -524,14 +563,15 @@ export async function previewStudentFormPdf(win: Window | null, studentId: numbe
 
   if (nums.consent) {
     pdf.section(`${nums.consent}. ${t('form.s7')}`)
-    pdf.checkbox(s.consent_info_accurate, t('form.c1'))
-    pdf.checkbox(s.consent_notify_changes, t('form.c2'))
-    pdf.checkbox(s.consent_data_use, t('form.c3'))
-    pdf.checkbox(s.consent_media, `${t('form.media')}, ${t('form.mediaSub')}`)
+    if (modes.consentInfoAccurate !== 'off') pdf.checkbox(s.consent_info_accurate, t('form.c1'))
+    if (modes.consentNotifyChanges !== 'off') pdf.checkbox(s.consent_notify_changes, t('form.c2'))
+    if (modes.consentDataUse !== 'off') pdf.checkbox(s.consent_data_use, t('form.c3'))
+    if (modes.consentMedia !== 'off') pdf.checkbox(s.consent_media, `${t('form.media')}, ${t('form.mediaSub')}`)
     pdf.y += 2
     pdf.fields([
-      [t('form.signedBy'), s.signed_by],
-      [t('form.signedOn'), s.signed_on ? fmtDate(s.signed_on, 'so') : null],
+      ...added('consent'),
+      ...ask('signedBy', t('form.signedBy'), s.signed_by),
+      ...ask('signedOn', t('form.signedOn'), s.signed_on ? fmtDate(s.signed_on, 'so') : null),
     ])
   }
   // Handwritten signatures on the printed copy.

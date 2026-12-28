@@ -258,7 +258,7 @@ function MembersModal({ classId, group, onClose, onSaved }: { classId: string; g
             return (
               <label key={s.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 hover:bg-cream-50">
                 <input type="checkbox" className="h-4 w-4 accent-burgundy-800" checked={picked.has(s.id)} onChange={() => toggle(s.id)} />
-                <Avatar name={s.fullName} size="sm" />
+                <Avatar student={s.id} name={s.fullName} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-charcoal-900">{s.fullName}</span>
                   <span className="block text-[11px] text-slate-500">{s.admissionNo}</span>

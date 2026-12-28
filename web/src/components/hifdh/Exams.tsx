@@ -137,6 +137,7 @@ export function Exams({ classId, config, canWrite }: { classId: string; config: 
             {top.map(({ s, score, rank }) => (
               <div key={s.studentId} className="flex items-center gap-3 rounded-xl border border-amberGold-200 bg-amberGold-50/60 p-3">
                 <Medal className={`h-7 w-7 ${medal[(rank ?? 1) - 1]}`} />
+                <Avatar student={s.studentId} name={s.fullName} size="sm" />
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold text-charcoal-900">{s.fullName}</div>
                   <div className="text-xs text-slate-500">#{rank} · {score}</div>
@@ -162,7 +163,7 @@ export function Exams({ classId, config, canWrite }: { classId: string; config: 
               return (
                 <li key={s.studentId} className="space-y-3 px-4 py-3 sm:px-5">
                   <div className="flex items-center gap-3">
-                    <Avatar name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+                    <Avatar student={s.studentId} name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-charcoal-900">{s.fullName}</div>
                       <div className="text-[11px] text-slate-500">{absent ? t('hif.absentToday') : s.admissionNo}</div>

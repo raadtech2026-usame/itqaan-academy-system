@@ -22,7 +22,7 @@ interface Detail {
   entries: (EntryOut & { date: string; kind: 'sabaq' | 'murajaca'; recordedBy: string | null })[]
   exams: { date: string; score: number; scope: string | null; note: string | null; rank: number; participants: number }[]
   levelLog: { levelId: number | null; levelName: string | null; startedOn: string; linesAtStart: number }[]
-  subac: { id: number; date: string; juzFrom: number; juzTo: number; surahFrom: number | null; surahTo: number | null; basePoints: number; mistakes: number; rank: number; participants: number }[]
+  subac: { id: number; slot: 'am' | 'pm'; date: string; juzFrom: number; juzTo: number; surahFrom: number | null; surahTo: number | null; basePoints: number; mistakes: number; rank: number; participants: number }[]
   canWrite: boolean
 }
 
@@ -58,7 +58,7 @@ export default function HifdhStudent() {
         </div>
 
         <div className="card flex flex-col gap-4 p-5 md:flex-row md:items-center">
-          <Avatar name={s.fullName} size="lg" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+          <Avatar student={s.id} name={s.fullName} size="lg" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-heading text-2xl font-bold text-charcoal-900">{s.fullName}</h1>
@@ -204,7 +204,7 @@ export default function HifdhStudent() {
                     <li key={x.id} className="flex items-center gap-3 px-5 py-3">
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-semibold text-charcoal-900">{shortDate(x.date, lang)}</div>
-                        <div className="text-[11px] text-slate-500">{subacRangeText(x, juzLabel)}</div>
+                        <div className="text-[11px] text-slate-500">{t(`sb.slot.${x.slot}`)} · {subacRangeText(x, juzLabel)}</div>
                       </div>
                       <Badge tone={x.rank === 1 ? 'green' : 'burgundy'}>#{x.rank}/{x.participants}</Badge>
                       <span className="tabular w-20 text-right text-sm text-slate-600">{x.mistakes ? t('sb.mistakesN', { n: x.mistakes }) : t('sb.noMistakes')}</span>

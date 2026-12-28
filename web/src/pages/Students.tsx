@@ -2,6 +2,7 @@ import { Bus, Download, Search, Trash2, UserPlus, Users, Utensils } from 'lucide
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Spinner, TableWrap, td, th } from '../components/ui'
+import { EditablePhoto } from '../components/PhotoEditor'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ageFrom, downloadCsv, money } from '../lib/format'
@@ -162,7 +163,7 @@ export default function Students() {
                     <tr key={s.id} onClick={() => navigate(`/students/${s.id}`)} className="cursor-pointer transition hover:bg-cream-50">
                       <td className={td}>
                         <div className="flex items-center gap-3">
-                          <Avatar name={s.full_name} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+                          {can('students.write') ? <EditablePhoto id={s.id} name={s.full_name} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} /> : <Avatar student={s.id} name={s.full_name} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />}
                           <div>
                             <div className="font-semibold text-charcoal-900">
                               {s.full_name}

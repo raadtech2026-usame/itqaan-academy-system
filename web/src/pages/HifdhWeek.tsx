@@ -2,7 +2,7 @@ import { brand, logoUrl } from '../lib/brand'
 import { isApp } from '../lib/app'
 import { ArrowLeft, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, ErrorState, Spinner } from '../components/ui'
+import { Avatar, Button, ErrorState, Spinner } from '../components/ui'
 import { addDaysISO } from '../components/hifdh/Weekly'
 import { date, todayISO } from '../lib/format'
 import { rangeText, useDayNames } from '../lib/hifdh'
@@ -28,6 +28,8 @@ interface Card {
   weekEnd: string
   examDate: string
   marks: { sabaq: number; murajaca: number; subacAm: number; subacPm: number }
+  /** False = this school takes one subac a day. */
+  twoSubacs: boolean
   examParts: { key: string; so: string; en: string; max: number }[]
   days: Day[]
   daysTotal: number
@@ -90,7 +92,7 @@ export default function HifdhWeek() {
         </div>
 
         <div className="grid gap-2 text-sm sm:grid-cols-2">
-          <div><span className="text-slate-500">{t('wk.student')}: </span><Link to={`/hifdh/student/${data.student.id}`} className="font-bold text-charcoal-900">{data.student.fullName}</Link>{data.student.className ? ` · ${data.student.className}` : ''}</div>
+          <div className="flex items-center gap-2"><Avatar student={data.student.id} name={data.student.fullName} size="md" /><span><span className="text-slate-500">{t('wk.student')}: </span><Link to={`/hifdh/student/${data.student.id}`} className="font-bold text-charcoal-900">{data.student.fullName}</Link>{data.student.className ? ` · ${data.student.className}` : ''}</span></div>
           <div><span className="text-slate-500">{t('wk.period')}: </span><span className="font-semibold">{date(data.weekStart, lang)} – {date(data.weekEnd, lang)}</span></div>
         </div>
 
@@ -102,8 +104,8 @@ export default function HifdhWeek() {
                 <th className={headCell} rowSpan={2}>{t('common.date')}</th>
                 <th className={headCell}>{t('wk.lesson')} ({data.marks.sabaq})</th>
                 <th className={headCell}>{t('wk.revision')} ({data.marks.murajaca})</th>
-                <th className={headCell}>{t('wk.subacAm')} ({data.marks.subacAm})</th>
-                <th className={headCell}>{t('wk.subacPm')} ({data.marks.subacPm})</th>
+                <th className={headCell}>{t(data.twoSubacs ? 'wk.subacAm' : 'sb.title')} ({data.marks.subacAm})</th>
+                {data.twoSubacs && <th className={headCell}>{t('wk.subacPm')} ({data.marks.subacPm})</th>}
                 <th className={headCell}>{t('wk.result')}</th>
               </tr>
             </thead>
@@ -115,12 +117,12 @@ export default function HifdhWeek() {
                   <td className={cell}>{lesson(d.sabaq)}<span className="block text-[11px] font-semibold text-burgundy-800">{d.sabaq ? `${d.marks.sabaq}/${data.marks.sabaq}` : ''}</span></td>
                   <td className={cell}>{lesson(d.murajaca)}<span className="block text-[11px] font-semibold text-burgundy-800">{d.murajaca ? `${d.marks.murajaca}/${data.marks.murajaca}` : ''}</span></td>
                   <td className={cell}>{subac(d.subacAm, data.marks.subacAm)}</td>
-                  <td className={cell}>{subac(d.subacPm, data.marks.subacPm)}</td>
+                  {data.twoSubacs && <td className={cell}>{subac(d.subacPm, data.marks.subacPm)}</td>}
                   <td className={`${cell} font-bold`}>{d.future ? '' : d.marks.total}<span className="text-[11px] font-normal text-slate-400"> /{data.dayMax / data.days.length}</span></td>
                 </tr>
               ))}
               <tr>
-                <td className={`${cell} text-right font-semibold`} colSpan={6}>{t('wk.daysTotal')}</td>
+                <td className={`${cell} text-right font-semibold`} colSpan={data.twoSubacs ? 6 : 5}>{t('wk.daysTotal')}</td>
                 <td className={`${cell} font-bold`}>{data.daysTotal}<span className="text-[11px] font-normal text-slate-400"> /{data.dayMax}</span></td>
               </tr>
             </tbody>

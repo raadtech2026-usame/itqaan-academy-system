@@ -57,8 +57,8 @@ async function assertEditable(user: SessionUser, date: string) {
 // ───────────────────────── Config ─────────────────────────
 
 hifdhRouter.get('/config', async (req, res) => {
-  const [cfg, perms, scoring] = await Promise.all([getSetting('hifdh'), getSetting('permissions'), getSetting('hifdhScoring')])
-  res.json({ ...cfg, canManage: can(req.user!, 'settings.manage'), teacherEditDays: perms.teacherAttendanceEditDays, scoring })
+  const [cfg, perms, scoring, subac] = await Promise.all([getSetting('hifdh'), getSetting('permissions'), getSetting('hifdhScoring'), getSetting('subac')])
+  res.json({ ...cfg, canManage: can(req.user!, 'settings.manage'), teacherEditDays: perms.teacherAttendanceEditDays, scoring, subacMode: subac.mode })
 })
 
 // ───────────────────────── Daily sheet ─────────────────────────
@@ -81,6 +81,14 @@ const entrySchema = z.object({
 })
 type EntryInput = z.infer<typeof entrySchema>
 
+const subacInput = z.object({
+  slot: z.enum(['am', 'pm']),
+  /** Recited from this surah to that one (whole surahs). */
+  surahFrom: z.coerce.number().int().min(1).max(114),
+  surahTo: z.coerce.number().int().min(1).max(114),
+  mistakes: z.coerce.number().int().min(0).max(100),
+})
+
 const sheetSchema = z.object({
   classId: z.coerce.number().int().positive(),
   date: isoDate,
@@ -92,15 +100,9 @@ const sheetSchema = z.object({
         sabaq: entrySchema.nullable().optional(),
         murajaca: entrySchema.nullable().optional(),
         /** A subac taken today, recorded with the lesson. */
-        subac: z
-          .object({
-            slot: z.enum(['am', 'pm']),
-            /** Recited from this surah to that one (whole surahs). */
-            surahFrom: z.coerce.number().int().min(1).max(114),
-            surahTo: z.coerce.number().int().min(1).max(114),
-            mistakes: z.coerce.number().int().min(0).max(100),
-          })
-          .optional(),
+        subac: subacInput.optional(),
+        /** The morning and the afternoon subac together. */
+        subacs: z.array(subacInput).max(2).optional(),
       }),
     )
     .min(1)
@@ -262,8 +264,7 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
         )
         saved++
       }
-      if (r.subac) {
-        const { slot, surahFrom, surahTo, mistakes } = r.subac
+      for (const { slot, surahFrom, surahTo, mistakes } of [...(r.subac ? [r.subac] : []), ...(r.subacs ?? [])]) {
         const { juzFrom, juzTo } = subacJuz(surahFrom, surahTo)
         const done = await one(
           `SELECT 1 FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
@@ -518,7 +519,7 @@ hifdhRouter.get('/student/:id', async (req, res) => {
     many<{ attendance_date: string }>(`SELECT attendance_date FROM attendance_records WHERE student_id = $1 AND status IN ('absent','excused')`, [id]),
     many(`SELECT level_id, level_name, started_on, lines_at_start FROM hifdh_level_log WHERE student_id = $1 ORDER BY started_on DESC, id DESC LIMIT 20`, [id]),
     many(
-      `SELECT se.id, se.session_date, se.juz_from, se.juz_to, se.surah_from, se.surah_to, se.base_points, r.mistakes,
+      `SELECT se.id, se.slot, se.session_date, se.juz_from, se.juz_to, se.surah_from, se.surah_to, se.base_points, r.mistakes,
               1 + (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id AND r2.mistakes < r.mistakes)::int AS rank,
               (SELECT count(*) FROM hifdh_subac_results r2 WHERE r2.session_id = se.id)::int AS participants
          FROM hifdh_subac_results r JOIN hifdh_subac_sessions se ON se.id = r.session_id
@@ -561,7 +562,7 @@ hifdhRouter.get('/student/:id', async (req, res) => {
     juzMap,
     series,
     levelLog: levelLog.map((l: any) => ({ levelId: l.level_id, levelName: l.level_name, startedOn: l.started_on, linesAtStart: l.lines_at_start })),
-    subac: subac.map((x: any) => ({ id: x.id, date: x.session_date, juzFrom: x.juz_from, juzTo: x.juz_to, surahFrom: x.surah_from, surahTo: x.surah_to, basePoints: x.base_points, mistakes: x.mistakes, rank: x.rank, participants: x.participants })),
+    subac: subac.map((x: any) => ({ id: x.id, slot: x.slot, date: x.session_date, juzFrom: x.juz_from, juzTo: x.juz_to, surahFrom: x.surah_from, surahTo: x.surah_to, basePoints: x.base_points, mistakes: x.mistakes, rank: x.rank, participants: x.participants })),
     entries: entries.map((e: any) => ({ date: e.entry_date, kind: e.kind, ...mapEntry(e), recordedBy: e.recorded_by_name })),
     exams: exams.map((e: any) => ({ date: e.exam_date, score: e.score, scope: e.scope, note: e.note, rank: e.rank, participants: e.participants })),
     canWrite: can(req.user!, 'hifdh.write') && (seesAllClasses(req.user!) || (await one('SELECT 1 FROM class_teachers WHERE class_id = $1 AND teacher_id = $2', [s.class_id, req.user!.id])) !== null),

@@ -4,10 +4,11 @@ import { badRequest } from '../../lib/errors.js'
 export interface GuardianInput {
   guardianId?: number | null
   guardianName: string
-  guardianRelation: string | null
+  /** undefined = not asked on this school's form: what the parent's record holds stays. */
+  guardianRelation: string | null | undefined
   guardianPhone: string
-  guardianPhoneAlt: string | null
-  address: string | null
+  guardianPhoneAlt: string | null | undefined
+  address: string | null | undefined
 }
 
 /**
@@ -41,15 +42,15 @@ export async function upsertGuardian(db: Queryable, g: GuardianInput): Promise<n
   }
   if (id) {
     await db.query(
-      `UPDATE guardians SET full_name=$1, relation=$2, phone=$3, phone_alt=$4, address=COALESCE($5, address), updated_at=now()
+      `UPDATE guardians SET full_name=$1, relation=CASE WHEN $7 THEN $2 ELSE relation END, phone=$3, phone_alt=CASE WHEN $8 THEN $4 ELSE phone_alt END, address=COALESCE($5, address), updated_at=now()
         WHERE id=$6`,
-      [g.guardianName, g.guardianRelation, g.guardianPhone, g.guardianPhoneAlt, g.address, id],
+      [g.guardianName, g.guardianRelation ?? null, g.guardianPhone, g.guardianPhoneAlt ?? null, g.address ?? null, id, g.guardianRelation !== undefined, g.guardianPhoneAlt !== undefined],
     )
     return id
   }
   const created = await one<{ id: number }>(
     `INSERT INTO guardians (full_name, relation, phone, phone_alt, address) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-    [g.guardianName, g.guardianRelation, g.guardianPhone, g.guardianPhoneAlt, g.address],
+    [g.guardianName, g.guardianRelation ?? null, g.guardianPhone, g.guardianPhoneAlt ?? null, g.address ?? null],
     db,
   )
   return created!.id

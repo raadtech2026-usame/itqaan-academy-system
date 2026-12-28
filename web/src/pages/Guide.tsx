@@ -109,7 +109,7 @@ const SECTIONS: Section[] = [
     steps: [
       ['Xifdinta → "Natiijooyinka" → "Usbuuca" wuxuu muujiyaa fasalka (ama qooxda) oo loo kala saaray kaalinta usbuuca: maalin walba, wadarta maalmaha, Arbaco iyo wadarta guud. Usbuuca wuxuu bilaabmaa Sabti.', 'Hifdh → "Results" → "Week" ranks the class (or a group) for the week: each day, days total, Wednesday and the grand total. The week starts on Saturday.'],
       ['Casharka: Fiican ama Aad u fiican = dhibcaha oo dhan (10/10), Daciif = 50%, Ma sameyn = 0. Muraajacada: Aad u fiican = dhibcaha oo dhan, Fiican = 80%, Daciif = 50%.', 'Lesson: Good or Excellent = full marks (10/10), Weak = 50%, Not done = 0. Revision: Excellent = full marks, Good = 80%, Weak = 50%.'],
-      ['Subac: foomka maalinta ka dooro "Subax" ama "Galab". Gef kasta hal dhibic ayaa laga jarayaa 5-ta dhibcood.', 'Subac: on the daily form choose "Morning" or "Afternoon". Each mistake takes one point off the 5.'],
+      ['Subac: foomka maalinta wuxuu leeyahay "Subac subaxii" iyo "Subac galabtii" (ama hal subac, sida dugsigu doortay). Gef kasta hal dhibic ayaa laga jarayaa 5-ta dhibcood.', 'Subac: the daily form has "Morning subac" and "Afternoon subac" (or just one, as the school chose). Each mistake takes one point off the 5.'],
       ['Imtixaanka Arbacada: tab-ka "Arbacada" wuxuu leeyahay 6 qaybood (Tafsiir, Magacyada Alle, Ciyaaro cilmiyeed, Tartan Qur\'aan 50, Zaadul Muslim, Xusni Muslim). Geli dhibcaha qayb kasta; wadarta iyo kaalinta si toos ah ayay u soo baxaan.', 'Wednesday exam: the "Wednesday" tab has 6 parts (Tafsir, Names of Allah, Educational games, Qur\'an competition 50, Zaadul Muslim, Xusni Muslim). Enter each part; the total and rank appear automatically.'],
       ['Magaca ardayga taabo si aad u aragto **Kaarka usbuuca** (qaabka warqadda) oo aad daabici karto si aad waalidka ugu dirto.', 'Press a child\'s name to open the **weekly card** (laid out like the paper form) and print it for parents.'],
     ],
@@ -145,7 +145,7 @@ const SECTIONS: Section[] = [
       ['Taabo "Bilow subaca". Marka ardayga uu gafo taabo "Gef" ee magaciisa; haddii aad si khalad ah u taabatay taabo "−".', 'Press "Start subac". Each time a child makes a mistake press "Mistake" next to their name; press "−" if you tapped by mistake.'],
       ['Ugu dambeyn taabo "Kaydi subaca". Waxaad arkaysaa ardayda ugu fiican (gef la\'aan) iyo kuwa ugu gafgafsan.', 'Finally press "Save subac". You see the best children (fewest mistakes) and the weakest.'],
     ],
-    tip: ['Subacyadii hore ee ardayga waxay ka muuqdaan bogga ardayga. Waad wax ka beddeli kartaa ama tirtiri kartaa.', 'A child\'s past subacs appear on their page. You can edit or delete a subac.'],
+    tip: ['Maamuluhu wuxuu dooran karaa laba subac (subax iyo galab), hal subac, ama in macallinku waqtiga doorto: Habaynta → Subaca.', 'The admin can choose two subacs (morning and afternoon), one, or letting the teacher pick the time: Settings → Subac.'],
   },
   {
     id: 'edu-report',
@@ -215,6 +215,8 @@ const SECTIONS: Section[] = [
     steps: [
       ['Buuxi xogta ardayga, waalidka, caafimaadka iyo oggolaanshaha.', 'Fill in the student, guardian, health and consent details.'],
       ['Dooro fasalka iyo qorshaha lacagta.', 'Choose the class and the fee plan.'],
+      ['Sawirka: foomka ka taabo "Ku dar sawir", ama ardayga hore u jiray ka taabo goobada magaciisa agteeda (bogga Ardayda ama boggiisa). Sawirku magaca ayuu la socdaa meel kasta.', 'Photo: press "Add photo" on the form, or for a child already registered press the circle beside the name (Students page or their own page). The photo goes with the name everywhere.'],
+      ['Foomka adigu habee: Habaynta → Foomka Diiwaangelinta. Su\'aal kasta ka dhig Qasab, Ikhtiyaari ama Ka saar, kuna dar su\'aalahaaga.', 'Shape the form yourself: Settings → Enrollment Form. Make each question Required, Optional or Off, and add your own questions.'],
       ['Ardayga cusub ee hore wax u xifday: fur bogga ardayga (Xifdinta → magaca) oo geli sadarka hore ee "Qorshaha ardayga" (1 juz = 300 sadar).', 'A new student who already memorised some: open their page (Hifdh → name) and enter the lines in "Student plan" (1 juz = 300 lines).'],
     ],
   },

@@ -17,7 +17,9 @@ export function Scoring({ config, onSaved }: { config: HifdhConfig; onSaved: () 
   const [saving, setSaving] = useState(false)
   const canEdit = config.canManage
   const total = parts.reduce((a, p) => a + (Number(p.max) || 0), 0)
-  const dayTotal = MARK_KEYS.reduce((a, k) => a + (Number(marks[k]) || 0), 0)
+  /** One subac a day has one mark. */
+  const keys = MARK_KEYS.filter((k) => k !== 'subacPm' || config.subacMode !== 'one')
+  const dayTotal = keys.reduce((a, k) => a + (Number(marks[k]) || 0), 0)
 
   const setPart = (i: number, p: Partial<ExamPartCfg>) => setParts((x) => x.map((r, j) => (j === i ? { ...r, ...p } : r)))
 
@@ -41,8 +43,8 @@ export function Scoring({ config, onSaved }: { config: HifdhConfig; onSaved: () 
   return (
     <Card title={t('sc.title')} subtitle={t('sc.hint')}>
       <div className="grid gap-4 sm:grid-cols-4">
-        {MARK_KEYS.map((k) => (
-          <Field key={k} label={t(`sc.${k}` as never)}>
+        {keys.map((k) => (
+          <Field key={k} label={t(k === 'subacAm' && config.subacMode === 'one' ? 'sb.title' : (`sc.${k}` as never))}>
             <input className="input" inputMode="numeric" disabled={!canEdit} value={marks[k]} onChange={(e) => setMarks((m) => ({ ...m, [k]: Number(e.target.value.replace(/\D/g, '').slice(0, 3)) || 0 }))} />
           </Field>
         ))}

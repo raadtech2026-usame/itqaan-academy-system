@@ -51,7 +51,7 @@ export function Board({ classId, groupId }: { classId: string; groupId?: string 
                   <tr key={s.studentId} className="hover:bg-cream-50">
                     <td className={td}>
                       <Link to={`/hifdh/student/${s.studentId}`} className="flex items-center gap-2.5">
-                        <Avatar name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+                        <Avatar student={s.studentId} name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
                         <span>
                           <span className="block text-sm font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</span>
                           <span className="block text-[11px] text-slate-500">{s.admissionNo}</span>

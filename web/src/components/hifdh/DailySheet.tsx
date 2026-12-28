@@ -9,10 +9,13 @@ import { todayISO } from '../../lib/format'
 import { SubacSurahs } from './SubacSurahs'
 import { averageText, paceText, rangeText, StatusBadge, subacRangeText, useJuzLabel, type EntryOut, type HifdhConfig, type Progress, type Result } from '../../lib/hifdh'
 import { useApi } from '../../lib/hooks'
-import { useT } from '../../lib/i18n'
+import { useT, type TKey } from '../../lib/i18n'
 import { useToast } from '../../lib/toast'
 
 type Slot = 'am' | 'pm'
+const SLOTS: Slot[] = ['am', 'pm']
+/** A subac not recorded yet: recited from one surah to another; mistakes null = not taken. */
+interface SubacDraft { surahFrom: number | ''; surahTo: number | ''; mistakes: number | null }
 interface SubacOut {
   juzFrom: number
   juzTo: number
@@ -47,8 +50,8 @@ interface RowState {
   murajaca: Draft
   /** What to do with each part on save. */
   change: Record<Kind, 'none' | 'save' | 'remove'>
-  /** A subac not recorded yet: recited from one surah to another; mistakes null = not taken. */
-  subac: { slot: Slot; surahFrom: number | ''; surahTo: number | ''; mistakes: number | null }
+  /** `slot` = the one shown where the teacher picks the time. */
+  subac: Record<Slot, SubacDraft> & { slot: Slot }
 }
 
 const toDraft = (e: EntryOut): Draft => ({
@@ -62,21 +65,21 @@ const toDraft = (e: EntryOut): Draft => ({
 })
 
 /** Subac starts where memorising starts (An-Naas) and, by default, ends with the surah of the last lesson. */
-function subacDefault(s: SheetStudent, order: number[]): Pick<RowState['subac'], 'surahFrom' | 'surahTo'> {
+function subacDefault(s: SheetStudent, order: number[]): SubacDraft {
   const from = order[0] ?? ''
   const last = s.progress.lastSabaq?.surahTo
   const to = last && order.indexOf(last) >= 0 ? last : from
-  return { surahFrom: from, surahTo: to }
+  return { surahFrom: from, surahTo: to, mistakes: null }
 }
 
 const freshRow = (s: SheetStudent, order: number[]): RowState => ({
   sabaq: s.sabaq ? toDraft(s.sabaq) : emptyDraft(s.progress.nextFrom),
   murajaca: s.murajaca ? toDraft(s.murajaca) : emptyDraft(),
   change: { sabaq: 'none', murajaca: 'none' },
-  subac: { slot: s.subac.am ? 'pm' : 'am', ...subacDefault(s, order), mistakes: null },
+  subac: { slot: s.subac.am ? 'pm' : 'am', am: subacDefault(s, order), pm: subacDefault(s, order) },
 })
 
-const isDirty = (r: RowState) => r.change.sabaq !== 'none' || r.change.murajaca !== 'none' || r.subac.mistakes !== null
+const isDirty = (r: RowState) => r.change.sabaq !== 'none' || r.change.murajaca !== 'none' || SLOTS.some((x) => r.subac[x].mistakes !== null)
 
 
 /** The daily form: for each child the lesson, the revision and the subac together, with one Save for the class. */
@@ -136,11 +139,10 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
           if (r.change[kind] === 'remove') rec[kind] = null
           else if (r.change[kind] === 'save') rec[kind] = payload(r[kind], kind, s.fullName)
         }
-        if (r.subac.mistakes !== null) {
-          if (!r.subac.surahFrom || !r.subac.surahTo) throw new Error(t('sb.needSurahs', { name: s.fullName }))
-          rec.subac = r.subac
-        }
-        if (rec.sabaq !== undefined || rec.murajaca !== undefined || rec.subac) records.push(rec)
+        const subacs = SLOTS.filter((x) => r.subac[x].mistakes !== null).map((x) => ({ slot: x, ...r.subac[x] }))
+        if (subacs.some((x) => !x.surahFrom || !x.surahTo)) throw new Error(t('sb.needSurahs', { name: s.fullName }))
+        if (subacs.length) rec.subacs = subacs
+        if (rec.sabaq !== undefined || rec.murajaca !== undefined || rec.subacs) records.push(rec)
       }
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -221,12 +223,17 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
   const clear = (kind: Kind) =>
     patch({ [kind]: kind === 'sabaq' ? emptyDraft(p.nextFrom) : emptyDraft(), change: { ...r.change, [kind]: s[kind] ? 'remove' : 'none' } } as Partial<RowState>)
   const clearable = (kind: Kind) => !disabled && (r.change[kind] === 'save' || (!!s[kind] && r.change[kind] !== 'remove'))
+  const subacLines: { label: TKey; slots: Slot[] }[] =
+    config.subacMode === 'two'
+      ? [{ label: 'wk.subacAm', slots: ['am'] }, { label: 'wk.subacPm', slots: ['pm'] }]
+      : // One a day: it is kept as the morning's, unless an afternoon one was already taken that day.
+        [{ label: 'hif.tab.subac', slots: config.subacMode === 'choice' || (s.subac.am && s.subac.pm) ? SLOTS : [s.subac.pm ? 'pm' : 'am'] }]
   const tapped = (cur: Result | null, x: Result) => (cur === x ? null : x)
 
   return (
     <div className={`card p-4 sm:p-5 ${absent ? 'opacity-70' : ''}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <Avatar name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+        <Avatar student={s.studentId} name={s.fullName} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
         <div className="min-w-0 flex-1">
           <Link to={`/hifdh/student/${s.studentId}`} className="block truncate text-sm font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</Link>
           <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-slate-500">
@@ -273,50 +280,64 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
             </div>
           </FormRow>
 
-          <FormRow label={t('hif.tab.subac')} onClear={r.subac.mistakes !== null ? () => patch({ subac: { ...r.subac, mistakes: null } }) : undefined}>
-            <SubacFields s={s} value={r.subac} order={surahOrder} disabled={disabled} onChange={(subac) => patch({ subac })} />
-          </FormRow>
+          {subacLines.map((l) => {
+            const typed = l.slots.filter((x) => r.subac[x].mistakes !== null)
+            const clearSubac = () => patch({ subac: { ...r.subac, ...Object.fromEntries(typed.map((x) => [x, { ...r.subac[x], mistakes: null }])) } })
+            return (
+              <FormRow key={l.label} label={t(l.label)} onClear={typed.length ? clearSubac : undefined}>
+                <SubacFields s={s} slots={l.slots} pick={config.subacMode === 'choice'} value={r.subac} order={surahOrder} disabled={disabled} onChange={(subac) => patch({ subac })} />
+              </FormRow>
+            )
+          })}
         </div>
       )}
     </div>
   )
 }
 
-/** Recorded subacs are shown as they are; only a slot not taken yet today asks for anything. */
-function SubacFields({ s, value, order, disabled, onChange }: { s: SheetStudent; value: RowState['subac']; order: number[]; disabled: boolean; onChange: (v: RowState['subac']) => void }) {
+/**
+ * The subac of the day. Recorded ones are shown as they are; only one not taken yet asks for anything.
+ * `slots` = the ones this line is about; with `pick` the teacher chooses which of them is being entered.
+ */
+function SubacFields({ s, slots, pick, value, order, disabled, onChange }: { s: SheetStudent; slots: Slot[]; pick: boolean; value: RowState['subac']; order: number[]; disabled: boolean; onChange: (v: RowState['subac']) => void }) {
   const { t } = useT()
   const juzLabel = useJuzLabel()
-  const slots: Slot[] = ['am', 'pm']
+  const done = SLOTS.filter((x) => slots.includes(x) && s.subac[x])
   const open = slots.filter((x) => !s.subac[x])
+  const slot = pick && open.includes(value.slot) ? value.slot : open[0]
+  const draft = slot && value[slot]
+  const set = (p: Partial<SubacDraft>) => onChange({ ...value, [slot!]: { ...draft, ...p } })
   const step = 'flex h-10 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-charcoal-900 hover:border-slate-300 disabled:opacity-40'
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {slots.map((x) => {
-        const d = s.subac[x]
-        return d ? (
+      {done.map((x) => {
+        const d = s.subac[x]!
+        return (
           <Badge key={x} tone={d.mistakes ? 'amber' : 'green'}>
-            {t(`sb.slot.${x}`)} · {subacRangeText(d, juzLabel)}: {d.points}/{d.basePoints} · {d.mistakes ? t('sb.mistakesN', { n: d.mistakes }) : t('sb.noMistakes')}
+            {pick || done.length > 1 ? `${t(`sb.slot.${x}`)} · ` : ''}{subacRangeText(d, juzLabel)}: {d.points}/{d.basePoints} · {d.mistakes ? t('sb.mistakesN', { n: d.mistakes }) : t('sb.noMistakes')}
           </Badge>
-        ) : null
+        )
       })}
-      {!disabled && open.length > 0 && (
+      {!disabled && draft && (
         <>
-          <select className="input w-auto py-2 text-sm" aria-label={t('sb.slot')} value={value.slot} onChange={(e) => onChange({ ...value, slot: e.target.value as Slot })}>
-            {open.map((x) => <option key={x} value={x}>{t(`sb.slot.${x}`)}</option>)}
-          </select>
-          <SubacSurahs compact order={order} from={value.surahFrom} to={value.surahTo} onChange={(v) => onChange({ ...value, surahFrom: v.from, surahTo: v.to })} />
-          {value.mistakes === null ? (
-            <Button variant="secondary" size="sm" onClick={() => onChange({ ...value, mistakes: 0 })}>{t('sb.enter')}</Button>
+          {pick && (
+            <select className="input w-auto py-2 text-sm" aria-label={t('sb.slot')} value={slot} onChange={(e) => onChange({ ...value, slot: e.target.value as Slot })}>
+              {open.map((x) => <option key={x} value={x}>{t(`sb.slot.${x}`)}</option>)}
+            </select>
+          )}
+          <SubacSurahs compact order={order} from={draft.surahFrom} to={draft.surahTo} onChange={(v) => set({ surahFrom: v.from, surahTo: v.to })} />
+          {draft.mistakes === null ? (
+            <Button variant="secondary" size="sm" onClick={() => set({ mistakes: 0 })}>{t('sb.enter')}</Button>
           ) : (
             <>
-              <button type="button" className={step} aria-label={t('sb.minus')} disabled={!value.mistakes} onClick={() => onChange({ ...value, mistakes: value.mistakes! - 1 })}><Minus className="h-4 w-4" /></button>
-              <span className="tabular min-w-[4.5rem] text-center text-sm font-bold text-charcoal-900" aria-live="polite">{t('sb.mistakesN', { n: value.mistakes })}</span>
-              <button type="button" className={step} aria-label={t('sb.plus')} disabled={value.mistakes >= 100} onClick={() => onChange({ ...value, mistakes: value.mistakes! + 1 })}><Plus className="h-4 w-4" /></button>
+              <button type="button" className={step} aria-label={t('sb.minus')} disabled={!draft.mistakes} onClick={() => set({ mistakes: draft.mistakes! - 1 })}><Minus className="h-4 w-4" /></button>
+              <span className="tabular min-w-[4.5rem] text-center text-sm font-bold text-charcoal-900" aria-live="polite">{t('sb.mistakesN', { n: draft.mistakes })}</span>
+              <button type="button" className={step} aria-label={t('sb.plus')} disabled={draft.mistakes >= 100} onClick={() => set({ mistakes: draft.mistakes! + 1 })}><Plus className="h-4 w-4" /></button>
             </>
           )}
         </>
       )}
-      {disabled && open.length === 2 && <span className="text-sm text-slate-400">—</span>}
+      {disabled && !done.length && <span className="text-sm text-slate-400">—</span>}
     </div>
   )
 }

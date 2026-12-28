@@ -1,6 +1,7 @@
 import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Loader2, X } from 'lucide-react'
 import { useEffect, useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
+import { usePhoto } from '../lib/photos'
 import { initials } from '../lib/format'
 
 // ───────────── Button ─────────────
@@ -338,13 +339,16 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
 }
 
 // ───────────── Misc ─────────────
-export function Avatar({ name, size = 'md', tone = 'burgundy' }: { name: string; size?: 'sm' | 'md' | 'lg'; tone?: 'burgundy' | 'amber' | 'sage' }) {
-  const sizes = { sm: 'h-8 w-8 text-[11px]', md: 'h-10 w-10 text-xs', lg: 'h-14 w-14 text-base' }
+/** Initials, or the picture when `student` (the student's id) has one. */
+export function Avatar({ name, student, size = 'md', tone = 'burgundy' }: { name: string; student?: number; size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'; tone?: 'burgundy' | 'amber' | 'sage' }) {
+  const sizes = { xs: 'h-6 w-6 text-[9px]', sm: 'h-8 w-8 text-[11px]', md: 'h-10 w-10 text-xs', lg: 'h-14 w-14 text-base', xl: 'h-20 w-20 text-xl' }
+  const photo = usePhoto(student, size === 'lg' || size === 'xl' ? 'photo' : 'thumb')
   const tonesMap = {
     burgundy: 'bg-burgundy-100 text-burgundy-800',
     amber: 'bg-amberGold-100 text-amberGold-800',
     sage: 'bg-sage-100 text-sage-800',
   }
+  if (photo) return <img src={photo} alt="" className={`shrink-0 rounded-full object-cover ${sizes[size]}`} />
   return <div className={`flex shrink-0 items-center justify-center rounded-full font-bold ${sizes[size]} ${tonesMap[tone]}`}>{initials(name)}</div>
 }
 

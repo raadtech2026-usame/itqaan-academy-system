@@ -1,7 +1,7 @@
 import { BarChart3, HeartPulse } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Badge, Card, EmptyState, ErrorState, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
+import { Avatar, Alert, Badge, Card, EmptyState, ErrorState, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { STATUS_COLORS } from '../lib/colors'
 import { ageFrom, date, money, todayISO } from '../lib/format'
@@ -45,15 +45,16 @@ interface Overview {
 }
 interface AttRow { id: number; admission_no: string; full_name: string; class_name: string; days: number; present: number; absent: number; late: number; excused: number; rate: number | null }
 interface BalRow { id: number; admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; open_invoices: number; balance: number; oldest_due: string | null }
-interface PayRow { receipt_no: string; paid_on: string; amount: number; method: string; reference: string | null; invoice_no: string; period: string; full_name: string; admission_no: string; class_name: string; received_by: string | null }
+interface PayRow { student_id: number; receipt_no: string; paid_on: string; amount: number; method: string; reference: string | null; invoice_no: string; period: string; full_name: string; admission_no: string; class_name: string; received_by: string | null }
 interface RosterRow {
+  id: number
   admission_no: string; full_name: string; gender: string; date_of_birth: string | null; class_name: string
   guardian_name?: string; guardian_relation?: string; guardian_phone?: string; pickup_name?: string | null; pickup_relation?: string | null; pickup_phone?: string | null
   emergency_contact_name?: string | null; emergency_contact_phone?: string | null
   quran_level: string | null; current_surahs: string | null; can_read_quran: boolean | null; temperament: string[]; consent_media: boolean
   bus_enabled?: boolean; food_enabled?: boolean; total_amount?: number
 }
-interface HealthRow { admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; medical_notes: string | null; regular_medication: string | null; things_to_avoid: string | null; allergies: string | null }
+interface HealthRow { id: number; admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; medical_notes: string | null; regular_medication: string | null; things_to_avoid: string | null; allergies: string | null }
 
 type Tab = 'overview' | 'attendance' | 'education' | 'payments' | 'balances' | 'roster' | 'health' | 'profit'
 
@@ -396,7 +397,7 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
                     {o.attendance.absentees.slice(0, 8).map((x) => (
                       <li key={x.id} className="flex items-center justify-between gap-3 px-3.5 py-2 text-sm">
-                        <Link to={`/students/${x.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{x.full_name}</Link>
+                        <span className="flex items-center gap-2"><Avatar student={x.id} name={x.full_name} size="xs" /><Link to={`/students/${x.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{x.full_name}</Link></span>
                         <span className="text-xs text-slate-500">{x.class_name}</span>
                         <span className="tabular rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-700">{x.absences}×</span>
                       </li>
@@ -545,7 +546,7 @@ function AttendanceReport({ f, setF, classes, scopeText }: ReportProps & { scope
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <tr key={r.id} className="hover:bg-cream-50">
-                    <td className={td}><Link to={`/students/${r.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{r.full_name}</Link><div className="text-[11px] text-slate-500">{r.admission_no}</div></td>
+                    <td className={td}><div className="flex items-center gap-2.5"><Avatar student={r.id} name={r.full_name} size="sm" /><div className="min-w-0"><Link to={`/students/${r.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{r.full_name}</Link><div className="text-[11px] text-slate-500">{r.admission_no}</div></div></div></td>
                     <td className={td}>{r.class_name}</td>
                     <td className={`${td} tabular text-right`}>{r.days}</td>
                     <td className={`${td} tabular text-right`}>{r.present}</td>
@@ -623,7 +624,7 @@ function PaymentsReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
                   <tr key={r.receipt_no} className="hover:bg-cream-50">
                     <td className={`${td} font-semibold text-burgundy-800`}>{r.receipt_no}</td>
                     <td className={td}>{date(r.paid_on, lang)}</td>
-                    <td className={td}>{r.full_name}</td>
+                    <td className={td}><span className="flex items-center gap-2"><Avatar student={r.student_id} name={r.full_name} size="xs" />{r.full_name}</span></td>
                     <td className={td}>{r.class_name}</td>
                     <td className={td}>{r.invoice_no}</td>
                     <td className={td}>{t(`fees.method.${r.method}` as TKey)}</td>
@@ -683,7 +684,7 @@ function BalancesReport({ f, setF, classes, className }: ReportProps & { classNa
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <tr key={r.id} className="hover:bg-cream-50">
-                    <td className={td}><Link to={`/students/${r.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{r.full_name}</Link><div className="text-[11px] text-slate-500">{r.admission_no}</div></td>
+                    <td className={td}><div className="flex items-center gap-2.5"><Avatar student={r.id} name={r.full_name} size="sm" /><div className="min-w-0"><Link to={`/students/${r.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{r.full_name}</Link><div className="text-[11px] text-slate-500">{r.admission_no}</div></div></div></td>
                     <td className={td}>{r.class_name}</td>
                     <td className={td}><div>{r.guardian_name}</div><div className="tabular text-[11px] text-slate-500">{r.guardian_phone}</div></td>
                     <td className={`${td} tabular text-right`}>{r.open_invoices}</td>
@@ -750,7 +751,7 @@ function RosterReport({ f, setF, classes, className }: ReportProps & { className
               <tbody className="divide-y divide-slate-100">
                 {body.map((r, i) => (
                   <tr key={rows[i].admission_no} className="hover:bg-cream-50">
-                    {r.map((c, j) => <td key={j} className={`${td} ${j === 0 ? 'font-semibold' : ''}`}>{c}</td>)}
+                    {r.map((c, j) => <td key={j} className={`${td} ${j === 0 ? 'font-semibold' : ''}`}>{j === 0 ? <span className="flex items-center gap-2"><Avatar student={rows[i].id} name={rows[i].full_name} size="xs" />{c}</span> : c}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -796,7 +797,7 @@ function HealthReport({ f, setF, classes, className }: ReportProps & { className
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((r) => (
             <div key={r.admission_no} className="card border-l-4 border-l-red-400 p-4">
-              <div className="font-heading font-semibold text-charcoal-900">{r.full_name}</div>
+              <div className="flex items-center gap-2 font-heading font-semibold text-charcoal-900"><Avatar student={r.id} name={r.full_name} size="sm" />{r.full_name}</div>
               <div className="text-xs text-slate-500">{r.class_name} · {r.guardian_name} · <span className="tabular">{r.guardian_phone}</span></div>
               <dl className="mt-3 space-y-1.5 text-sm">
                 {r.medical_notes && <div><dt className="inline font-semibold text-red-700">{t('form.illness')}: </dt><dd className="inline">{r.medical_notes}</dd></div>}
@@ -994,7 +995,7 @@ function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeT
                   <tbody className="divide-y divide-slate-100">
                     {students.map((s, i) => (
                       <tr key={s.id} className="hover:bg-cream-50">
-                        <td className={td}><Link to={`/hifdh/student/${s.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</Link><div className="text-[11px] text-slate-500">{s.admissionNo}</div></td>
+                        <td className={td}><div className="flex items-center gap-2.5"><Avatar student={s.id} name={s.fullName} size="sm" /><div className="min-w-0"><Link to={`/hifdh/student/${s.id}`} className="font-semibold text-charcoal-900 hover:text-burgundy-800">{s.fullName}</Link><div className="text-[11px] text-slate-500">{s.admissionNo}</div></div></div></td>
                         {stuBody[i].slice(1, 7).map((c, j) => <td key={j} className={`${td} ${j >= 3 ? 'tabular text-right' : ''}`}>{c}</td>)}
                         <td className={`${td} tabular text-right`}>{stuBody[i][7]}</td>
                         <td className={td}>{s.hasPlan ? <StatusBadge status={s.status} /> : <Badge>{t('er.noPlan')}</Badge>}</td>
@@ -1013,12 +1014,12 @@ function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeT
                 <div className="grid gap-5 md:grid-cols-2">
                   <Card title={t('er.subac.leaders')}>
                     <ol className="space-y-1.5">{leaders.map((s, i) => (
-                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular text-slate-600">{s.subacCount} · {s.subacAvg}</span></li>
+                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><Avatar student={s.id} name={s.fullName} size="xs" /><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular text-slate-600">{s.subacCount} · {s.subacAvg}</span></li>
                     ))}</ol>
                   </Card>
                   <Card title={t('er.subac.weakest')}>
                     <ol className="space-y-1.5">{weakest.map((s, i) => (
-                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular font-semibold text-red-600">{s.subacMistakes} · {s.subacAvg}</span></li>
+                      <li key={s.id} className="flex items-center gap-3 text-sm"><span className="tabular w-5 text-slate-400">{i + 1}</span><Avatar student={s.id} name={s.fullName} size="xs" /><span className="flex-1 truncate font-semibold text-charcoal-900">{s.fullName}</span><span className="tabular font-semibold text-red-600">{s.subacMistakes} · {s.subacAvg}</span></li>
                     ))}</ol>
                   </Card>
                 </div>

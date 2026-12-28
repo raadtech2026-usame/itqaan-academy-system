@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, Sparkles, TrendingUp } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { HifdhStatus, JuzOrder, LineRange, PaceRow, Position } from '@shared/hifdh'
+import type { SubacMode, HifdhStatus, JuzOrder, LineRange, PaceRow, Position } from '@shared/hifdh'
 import { SURAHS } from '@shared/quran'
 import { Badge, type Tone } from '../components/ui'
 import { useT, type TKey } from './i18n'
@@ -30,6 +30,8 @@ export interface HifdhConfig {
   juzOrder: JuzOrder
   canManage: boolean
   teacherEditDays: number
+  /** Morning and afternoon subac apart, one a day, or the teacher picks the time. */
+  subacMode: SubacMode
 }
 
 export interface LastSabaq {

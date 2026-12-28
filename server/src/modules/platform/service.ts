@@ -145,7 +145,7 @@ export async function listSchools() {
 
 /** Which parts of the enrollment form a school uses, set by the owner instead of the school itself. */
 export async function setFormSections(code: string, hidden: string[]) {
-  await inSchool(await getSchool(code, true), () => setSetting('enrollment', { hidden }, null))
+  await inSchool(await getSchool(code, true), async () => setSetting('enrollment', { ...(await getSetting('enrollment')), hidden }, null))
 }
 
 export async function ownerActivity() {

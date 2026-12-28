@@ -42,6 +42,7 @@ interface SubacOut {
 async function computeWeek(studentIds: number[], start: string) {
   const cfg = await getSetting('hifdh')
   const { marks, examParts } = await getSetting('hifdhScoring')
+  const { mode: subacMode } = await getSetting('subac')
   const end = addDays(start, 6)
   const today = todayISO()
   const [entries, subacs, exams, progress] = await Promise.all([
@@ -62,9 +63,8 @@ async function computeWeek(studentIds: number[], start: string) {
     loadProgress(studentIds, cfg, today),
   ])
   const examMax = examParts.reduce((a, p) => a + p.max, 0)
-  const dayMax = marks.sabaq + marks.murajaca + marks.subacAm + marks.subacPm
 
-  const students = new Map<number, { days: DayOut[]; daysTotal: number; dayMax: number; exam: { date: string; score: number; parts: Record<string, number> | null } | null; examMax: number; grand: number }>()
+  const students = new Map<number, { days: DayOut[]; daysTotal: number; dayMax: number; twoSubacs: boolean; exam: { date: string; score: number; parts: Record<string, number> | null } | null; examMax: number; grand: number }>()
   for (const id of studentIds) {
     const wds = [...(progress.get(id)?.days ?? cfg.newDays)].sort((a, b) => weekOffset(a) - weekOffset(b))
     const days: DayOut[] = wds.map((wd) => {
@@ -93,11 +93,15 @@ async function computeWeek(studentIds: number[], start: string) {
       return { date, weekday: wd, future: date > today, sabaq, murajaca, subacAm, subacPm, marks: m }
     })
     const ex: any = exams.find((e: any) => e.student_id === id)
+    // One subac a day: the afternoon counts only in weeks from before, when one was taken.
+    const twoSubacs = subacMode !== 'one' || days.some((d) => d.subacPm)
+    const dayMax = marks.sabaq + marks.murajaca + marks.subacAm + (twoSubacs ? marks.subacPm : 0)
     const daysTotal = Math.round(days.reduce((a, d) => a + d.marks.total, 0) * 10) / 10
     students.set(id, {
       days,
       daysTotal,
       dayMax: dayMax * days.length,
+      twoSubacs,
       exam: ex ? { date: ex.exam_date, score: ex.score, parts: ex.parts } : null,
       examMax,
       grand: Math.round((daysTotal + (ex?.score ?? 0)) * 10) / 10,

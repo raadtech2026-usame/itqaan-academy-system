@@ -1,6 +1,6 @@
-import { Frown, Medal, Minus, Pencil, Play, Plus, Save, Trash2, X } from 'lucide-react'
+import { Frown, Medal, Minus, Pencil, Play, Plus, Save, Sun, Sunset, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { surahChoices, type JuzOrder } from '@shared/hifdh'
+import { surahChoices, type JuzOrder, type SubacMode } from '@shared/hifdh'
 import { SubacSurahs } from './SubacSurahs'
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Spinner } from '../ui'
 import { api, ApiError } from '../../lib/api'
@@ -45,13 +45,13 @@ interface ClassStudent {
  * Subac: the children recite an ayah each in turn; the teacher taps "+ Mistake" on a child's name
  * for every error, then saves. The results show the best and the weakest.
  */
-export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: string; groupId: string; juzOrder: JuzOrder; canWrite: boolean }) {
+export function Subac({ classId, groupId, juzOrder, mode, canWrite }: { classId: string; groupId: string; juzOrder: JuzOrder; mode: SubacMode; canWrite: boolean }) {
   const { t, lang } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
   const gid = groupId && groupId !== 'none' ? groupId : undefined
   const sessions = useApi<SubacSession[]>('/hifdh/subac', { classId, groupId: gid })
-  const [running, setRunning] = useState<SubacSession | 'new' | null>(null)
+  const [running, setRunning] = useState<SubacSession | 'am' | 'pm' | null>(null)
 
   async function remove(s: SubacSession) {
     if (!window.confirm(t('sb.deleteConfirm'))) return
@@ -69,7 +69,10 @@ export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: strin
         classId={classId}
         groupId={gid}
         juzOrder={juzOrder}
-        session={running === 'new' ? null : running}
+        session={typeof running === 'string' ? null : running}
+        startSlot={typeof running === 'string' ? running : 'am'}
+        pickSlot={mode === 'choice'}
+        title={mode === 'two' ? t((typeof running === 'string' ? running : running.slot) === 'am' ? 'wk.subacAm' : 'wk.subacPm') : t('sb.title')}
         onClose={() => setRunning(null)}
         onSaved={() => { setRunning(null); sessions.reload() }}
       />
@@ -80,22 +83,30 @@ export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: strin
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-slate-600">{t('sb.hint')}</p>
-        {canWrite && <Button icon={<Play className="h-4 w-4" />} onClick={() => setRunning('new')}>{t('sb.new')}</Button>}
+        {canWrite && mode !== 'two' && <Button icon={<Play className="h-4 w-4" />} onClick={() => setRunning('am')}>{t('sb.new')}</Button>}
       </div>
 
       {sessions.error ? (
         <ErrorState message={sessions.error.message} onRetry={sessions.reload} />
       ) : sessions.loading && !sessions.data ? (
         <Spinner />
-      ) : !sessions.data?.length ? (
-        <Card><EmptyState title={t('sb.empty')} /></Card>
       ) : (
-        <div className="space-y-4">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t('sb.history')}</h3>
-          {sessions.data.map((s) => (
+        <div className="space-y-8">
+          {(mode === 'two' ? (['am', 'pm'] as const) : [null]).map((slot) => {
+            const list = (sessions.data ?? []).filter((s) => !slot || s.slot === slot)
+            return (
+        <section key={slot ?? 'all'} className="space-y-4">
+          {slot ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-burgundy-100 pb-2">
+              <h3 className="flex items-center gap-2 font-heading text-lg font-semibold text-charcoal-900">{slot === 'am' ? <Sun className="h-5 w-5 text-amberGold-600" /> : <Sunset className="h-5 w-5 text-burgundy-700" />}{t(slot === 'am' ? 'wk.subacAm' : 'wk.subacPm')}</h3>
+              {canWrite && <Button size="sm" icon={<Play className="h-4 w-4" />} onClick={() => setRunning(slot)}>{t('sb.new')}</Button>}
+            </div>
+          ) : list.length > 0 && <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t('sb.history')}</h3>}
+          {!list.length && <Card><EmptyState title={t('sb.empty')} /></Card>}
+          {list.map((s) => (
             <Card
               key={s.id}
-              title={`${date(s.date, lang)} · ${t(`sb.slot.${s.slot}` as never)} · ${subacRangeText(s, juzLabel)}`}
+              title={[date(s.date, lang), mode === 'choice' || (mode === 'one' && s.slot === 'pm') ? t(`sb.slot.${s.slot}`) : null, subacRangeText(s, juzLabel)].filter(Boolean).join(' · ')}
               subtitle={[s.groupName, s.createdBy].filter(Boolean).join(' · ') || undefined}
               actions={
                 canWrite ? (
@@ -110,7 +121,7 @@ export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: strin
                 {s.results.map((r) => (
                   <li key={r.studentId} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${r.rank === 1 ? 'bg-sage-50' : r.worst ? 'bg-red-50' : 'bg-slate-50/60'}`}>
                     <span className="tabular w-6 text-center text-sm font-bold text-slate-500">{r.rank}</span>
-                    <Avatar name={r.fullName} size="sm" />
+                    <Avatar student={r.studentId} name={r.fullName} size="sm" />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-charcoal-900">{r.fullName}</span>
                     {r.rank === 1 && <Badge tone="green" icon={<Medal className="h-3 w-3" />}>{t('sb.best')}</Badge>}
                     {r.worst && <Badge tone="red" icon={<Frown className="h-3 w-3" />}>{t('sb.worst')}</Badge>}
@@ -121,13 +132,16 @@ export function Subac({ classId, groupId, juzOrder, canWrite }: { classId: strin
               </ol>
             </Card>
           ))}
+        </section>
+            )
+          })}
         </div>
       )}
     </div>
   )
 }
 
-function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { classId: string; groupId?: string; juzOrder: JuzOrder; session: SubacSession | null; onClose: () => void; onSaved: () => void }) {
+function Runner({ classId, groupId, juzOrder, session, startSlot, pickSlot, title, onClose, onSaved }: { classId: string; groupId?: string; juzOrder: JuzOrder; session: SubacSession | null; startSlot: 'am' | 'pm'; pickSlot: boolean; title: string; onClose: () => void; onSaved: () => void }) {
   const { t } = useT()
   const toast = useToast()
   const juzLabel = useJuzLabel()
@@ -137,7 +151,7 @@ function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { cla
   const order = useMemo(() => surahChoices(juzOrder, null).map((c) => c.surah), [juzOrder])
   const [surahs, setSurahs] = useState<{ from: number | ''; to: number | '' }>({ from: session?.surahFrom ?? order[0] ?? '', to: session?.surahTo ?? order[0] ?? '' })
   const [base, setBase] = useState(String(session?.basePoints ?? 5))
-  const [slot, setSlot] = useState<'am' | 'pm'>(session?.slot ?? 'am')
+  const [slot, setSlot] = useState<'am' | 'pm'>(session?.slot ?? startSlot)
   const [picked, setPicked] = useState<Set<number>>(new Set(session?.results.map((r) => r.studentId) ?? []))
   const [mistakes, setMistakes] = useState<Record<number, number>>(Object.fromEntries(session?.results.map((r) => [r.studentId, r.mistakes]) ?? []))
   const [started, setStarted] = useState(!!session)
@@ -181,17 +195,17 @@ function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { cla
 
   if (!started) {
     return (
-      <Card title={t('sb.new')} actions={<Button variant="ghost" size="sm" icon={<X className="h-4 w-4" />} onClick={onClose}>{t('sb.cancel')}</Button>}>
-        <div className="grid gap-4 sm:grid-cols-5">
+      <Card title={title} actions={<Button variant="ghost" size="sm" icon={<X className="h-4 w-4" />} onClick={onClose}>{t('sb.cancel')}</Button>}>
+        <div className={`grid gap-4 ${pickSlot ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
           <Field label={t('common.date')}>
             <input type="date" className="input" value={day} max={todayISO()} onChange={(e) => e.target.value && setDay(e.target.value)} />
           </Field>
-          <Field label={t('sb.slot')}>
+          {pickSlot && <Field label={t('sb.slot')}>
             <select className="input" value={slot} onChange={(e) => setSlot(e.target.value as 'am' | 'pm')}>
               <option value="am">{t('sb.slot.am')}</option>
               <option value="pm">{t('sb.slot.pm')}</option>
             </select>
-          </Field>
+          </Field>}
           <SubacSurahs order={order} from={surahs.from} to={surahs.to} onChange={setSurahs} />
           <Field label={t('sb.base')}>
             <input className="input" inputMode="numeric" value={base} onChange={(e) => setBase(e.target.value.replace(/\D/g, '').slice(0, 3))} />
@@ -212,6 +226,7 @@ function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { cla
             {students.data.map((s) => (
               <label key={s.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 hover:bg-cream-50">
                 <input type="checkbox" className="h-4 w-4 accent-burgundy-800" checked={picked.has(s.id)} onChange={() => toggle(s.id)} />
+                <Avatar student={s.id} name={s.fullName} size="sm" />
                 <span className="truncate text-sm font-semibold text-charcoal-900">{s.fullName}</span>
               </label>
             ))}
@@ -227,7 +242,7 @@ function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { cla
   return (
     <div className="space-y-4 pb-24">
       <Card
-        title={`${surahs.from && surahs.to ? subacRangeText({ surahFrom: surahs.from, surahTo: surahs.to, juzFrom: 0, juzTo: 0 }, juzLabel) : ''} · ${day}`}
+        title={`${title} · ${surahs.from && surahs.to ? subacRangeText({ surahFrom: surahs.from, surahTo: surahs.to, juzFrom: 0, juzTo: 0 }, juzLabel) : ''} · ${day}`}
         subtitle={t('sb.running')}
         actions={<Button variant="ghost" size="sm" icon={<X className="h-4 w-4" />} onClick={onClose}>{t('sb.cancel')}</Button>}
       >
@@ -237,7 +252,7 @@ function Runner({ classId, groupId, juzOrder, session, onClose, onSaved }: { cla
             const pts = Math.max(0, basePts - m)
             return (
               <li key={s.id} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-                <Avatar name={s.fullName} size="sm" />
+                <Avatar student={s.id} name={s.fullName} size="sm" />
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-charcoal-900">{s.fullName}</span>
                 <span className={`tabular w-20 text-right text-sm ${m ? 'font-bold text-red-600' : 'text-slate-400'}`}>{m ? t('sb.mistakesN', { n: m }) : '—'}</span>
                 <span className="tabular w-16 text-right text-sm font-bold text-charcoal-900">{t('sb.points', { n: pts })}</span>

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { many, one, pool, type Queryable } from '../../db.js'
-import { DEFAULT_EXAM_DAY, DEFAULT_EXAM_PARTS, DEFAULT_MARKS, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz } from '../../../../shared/hifdh.js'
-import { FORM_SECTIONS } from '../../../../shared/constants.js'
+import { DEFAULT_EXAM_DAY, DEFAULT_EXAM_PARTS, DEFAULT_MARKS, DEFAULT_NEW_DAYS, DEFAULT_PACE, JUZ_ORDERS, paceCoversAllJuz, SUBAC_MODES } from '../../../../shared/hifdh.js'
+import { FIELD_MODES, FORM_FIELD_KEYS, FORM_SECTIONS, type FieldSection } from '../../../../shared/constants.js'
 import { money } from '../../lib/validate.js'
 
 /** Each settings key has a schema + defaults. Adding a module? Add its key here. */
@@ -33,7 +33,13 @@ export const settingsSchemas = {
     teacherAttendanceEditDays: z.coerce.number().int().min(0).max(60),
   }),
   /** Parts of the enrollment form this school does not use. What was saved in them before is kept. */
-  enrollment: z.object({ hidden: z.array(z.enum(FORM_SECTIONS)).max(FORM_SECTIONS.length).transform((h) => [...new Set(h)]) }),
+  enrollment: z.object({
+    hidden: z.array(z.enum(FORM_SECTIONS)).max(FORM_SECTIONS.length).transform((h) => [...new Set(h)]),
+    /** Built-in questions asked differently from usual: required, optional or off. */
+    fields: z.partialRecord(z.enum(FORM_FIELD_KEYS), z.enum(FIELD_MODES)).default({}),
+  }),
+  /** How the daily subac is taken: morning and afternoon apart, one a day, or the time is chosen. */
+  subac: z.object({ mode: z.enum(SUBAC_MODES) }),
   /** Qur'an memorisation rules (Jadwalka Xifdinta): pace table, schedule days, juz order. */
   hifdh: z.object({
     pace: z
@@ -108,7 +114,8 @@ export const settingsDefaults: Settings = {
     teacherCanViewMedicalNotes: true,
     teacherAttendanceEditDays: 7,
   },
-  enrollment: { hidden: [] },
+  enrollment: { hidden: [], fields: {} },
+  subac: { mode: 'two' },
   hifdh: {
     pace: DEFAULT_PACE,
     newDays: DEFAULT_NEW_DAYS,
@@ -160,11 +167,12 @@ export interface EnrollmentField {
   is_required: boolean
   is_active: boolean
   sort_order: number
+  section: FieldSection
 }
 
 export async function listEnrollmentFields(activeOnly = false, db: Queryable = pool): Promise<EnrollmentField[]> {
   return many<EnrollmentField>(
-    `SELECT id, field_key, label_so, label_en, field_type, options, is_required, is_active, sort_order
+    `SELECT id, field_key, label_so, label_en, field_type, options, is_required, is_active, sort_order, section
        FROM enrollment_fields ${activeOnly ? 'WHERE is_active' : ''}
       ORDER BY sort_order, id`,
     [],

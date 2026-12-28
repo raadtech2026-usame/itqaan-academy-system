@@ -82,6 +82,7 @@ export default function Families() {
                 <ul className="mt-4 space-y-1.5">
                   {g.kids.map((k) => (
                     <li key={k.id} className="flex items-center gap-1">
+                      <Avatar student={k.id} name={k.full_name} size="sm" />
                       <Link to={`/students/${k.id}`} className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-sm hover:bg-cream-50">
                         <span className="block break-words font-medium text-charcoal-900">{k.full_name}</span>
                         <span className="block truncate text-xs text-slate-500">{k.class_name ?? '—'}{k.status !== 'active' ? ` · ${t(`students.status.${k.status}` as never)}` : ''}{k.free && can('fees.read') && <span className="font-semibold text-sage-700"> · {t('enroll.free')}</span>}</span>

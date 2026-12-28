@@ -1,22 +1,24 @@
-import { Building2, FormInput, Pencil, Plus, Settings as SettingsIcon, ShieldCheck, Trash2, Wallet } from 'lucide-react'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { EnrollmentField } from '../components/CustomFields'
-import { Alert, Badge, Button, Card, Field, Modal, PageHeader, Segmented, Spinner, Switch } from '../components/ui'
-import { FORM_SECTIONS, type FormSectionKey } from '@shared/constants'
+import { BookOpenCheck, Building2, FormInput, Settings as SettingsIcon, ShieldCheck, Wallet } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { FormBuilder } from '../components/FormBuilder'
+import { Alert, Badge, Button, Card, Field, PageHeader, Segmented, Spinner, Switch } from '../components/ui'
+import type { FieldMode, FormFieldKey, FormSectionKey } from '@shared/constants'
+import { SUBAC_MODES, type SubacMode } from '@shared/hifdh'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/hooks'
-import { useT, type TKey } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 
 interface AllSettings {
   school: { name: string; nameAr: string; tagline: string; phone: string; phoneAlt: string; address: string; hours: string; workingDays: number[] }
   fees: { currency: string; tuitionDefault: number; busDefault: number; foodDefault: number; registrationDefault?: number; billingCycleDefault: 'monthly' | 'term'; dueDayOfMonth: number }
   permissions: { teacherCanViewGuardianContact: boolean; teacherCanViewMedicalNotes: boolean; teacherAttendanceEditDays: number }
-  enrollment: { hidden: FormSectionKey[] }
+  enrollment: { hidden: FormSectionKey[]; fields: Partial<Record<FormFieldKey, FieldMode>> }
+  subac: { mode: SubacMode }
 }
 
-type Tab = 'school' | 'fees' | 'permissions' | 'fields'
+type Tab = 'school' | 'fees' | 'permissions' | 'fields' | 'subac'
 
 export default function Settings() {
   const { t } = useT()
@@ -28,6 +30,7 @@ export default function Settings() {
     ...(app?.modules.includes('finance') === false ? [] : [{ key: 'fees' as const, label: t('settings.fees'), icon: <Wallet className="h-4 w-4" /> }]),
     { key: 'permissions', label: t('settings.permissions'), icon: <ShieldCheck className="h-4 w-4" /> },
     { key: 'fields', label: t('settings.fields'), icon: <FormInput className="h-4 w-4" /> },
+    ...(app?.modules.includes('hifdh') === false ? [] : [{ key: 'subac' as const, label: t('settings.subac'), icon: <BookOpenCheck className="h-4 w-4" /> }]),
   ]
   return (
     <div>
@@ -57,11 +60,10 @@ export default function Settings() {
             <FeesForm value={data.fees} onSaved={reload} />
           ) : tab === 'permissions' ? (
             <PermissionsForm value={data.permissions} onSaved={reload} />
+          ) : tab === 'subac' ? (
+            <SubacForm value={data.subac} onSaved={reload} />
           ) : (
-            <div className="space-y-6">
-              <SectionsForm value={data.enrollment} onSaved={reload} />
-              <FieldsManager />
-            </div>
+            <FormBuilder value={data.enrollment} onSaved={reload} />
           )}
         </div>
       </div>
@@ -187,129 +189,27 @@ function PermissionsForm({ value, onSaved }: { value: AllSettings['permissions']
   )
 }
 
-/** Which parts of the enrollment form this school uses. */
-function SectionsForm({ value, onSaved }: { value: AllSettings['enrollment']; onSaved: () => void }) {
+/** One, two or a choice of subac times a day. */
+function SubacForm({ value, onSaved }: { value: AllSettings['subac']; onSaved: () => void }) {
   const { t } = useT()
-  const [hidden, setHidden] = useState(value.hidden)
-  const { save, busy } = useSaver<AllSettings['enrollment']>('enrollment', onSaved)
-  useEffect(() => setHidden(value.hidden), [value])
+  const [mode, setMode] = useState(value.mode)
+  const { save, busy } = useSaver<AllSettings['subac']>('subac', onSaved)
+  useEffect(() => setMode(value.mode), [value])
   return (
-    <Card title={t('settings.sections')} subtitle={t('settings.sectionsHelp')}>
-      <form onSubmit={(e) => { e.preventDefault(); save({ hidden }) }} className="space-y-4">
-        <Switch checked disabled onChange={() => {}} label={t('form.s1')} description={t('settings.sectionAlways')} />
-        {FORM_SECTIONS.map((k, i) => (
-          <Switch key={k} checked={!hidden.includes(k)} onChange={(on) => setHidden(on ? hidden.filter((x) => x !== k) : [...hidden, k])} label={t(`form.s${i + 2}` as TKey)} />
+    <Card title={t('settings.subac')} subtitle={t('settings.subacHelp')}>
+      <form onSubmit={(e) => { e.preventDefault(); save({ mode }) }} className="space-y-3">
+        {SUBAC_MODES.map((m) => (
+          <label key={m} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition ${mode === m ? 'border-burgundy-800 bg-burgundy-50/50' : 'border-slate-200 hover:bg-cream-50'}`}>
+            <input type="radio" name="subac" className="mt-1 h-4 w-4 accent-burgundy-800" checked={mode === m} onChange={() => setMode(m)} />
+            <span>
+              <span className="block text-sm font-semibold text-charcoal-900">{t(`settings.subac.${m}`)}</span>
+              <span className="block text-xs text-slate-500">{t(`settings.subac.${m}Hint`)}</span>
+            </span>
+          </label>
         ))}
+        <p className="text-xs text-slate-500">{t('settings.subacKept')}</p>
         <Button type="submit" loading={busy}>{t('common.save')}</Button>
       </form>
     </Card>
-  )
-}
-
-function FieldsManager() {
-  const { t, lang } = useT()
-  const toast = useToast()
-  const { data, reload } = useApi<EnrollmentField[]>('/settings/enrollment-fields')
-  const [editing, setEditing] = useState<EnrollmentField | 'new' | null>(null)
-
-  async function remove(f: EnrollmentField) {
-    if (!window.confirm(`${t('common.delete')}: ${lang === 'so' ? f.label_so : f.label_en}?`)) return
-    try {
-      await api.del(`/settings/enrollment-fields/${f.id}`)
-      reload()
-    } catch (e) {
-      toast((e as ApiError).message, 'error')
-    }
-  }
-
-  return (
-    <Card title={t('settings.fields')} subtitle={t('settings.fieldsHelp')} padded={false} actions={<Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setEditing('new')}>{t('settings.field.new')}</Button>}>
-      {!data ? (
-        <Spinner />
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {data.map((f) => (
-            <li key={f.id} className={`flex items-center gap-3 px-5 py-3.5 ${f.is_active ? '' : 'opacity-50'}`}>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-charcoal-900">{lang === 'so' ? f.label_so : f.label_en}</span>
-                  <Badge>{f.field_type}</Badge>
-                  {f.is_required && <Badge tone="burgundy">{t('common.required')}</Badge>}
-                  {!f.is_active && <Badge>{t('common.inactive')}</Badge>}
-                </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-400">{f.field_key}{f.options.length > 0 && ` · ${f.options.join(', ')}`}</div>
-              </div>
-              <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(f)} aria-label={t('common.edit')} />
-              <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => remove(f)} aria-label={t('common.delete')} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {editing && <FieldModal field={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />}
-    </Card>
-  )
-}
-
-function FieldModal({ field, onClose, onSaved }: { field: EnrollmentField | null; onClose: () => void; onSaved: () => void }) {
-  const { t } = useT()
-  const [f, setF] = useState({
-    fieldKey: field?.field_key ?? '',
-    labelSo: field?.label_so ?? '',
-    labelEn: field?.label_en ?? '',
-    fieldType: field?.field_type ?? 'text',
-    options: (field?.options ?? []).join('\n'),
-    isRequired: field?.is_required ?? false,
-    isActive: field?.is_active ?? true,
-    sortOrder: field?.sort_order ?? 0,
-  })
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState(false)
-
-  async function save(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setErrors({})
-    const body = { ...f, options: f.options.split('\n').map((s) => s.trim()).filter(Boolean) }
-    try {
-      if (field) await api.put(`/settings/enrollment-fields/${field.id}`, body)
-      else await api.post('/settings/enrollment-fields', body)
-      onSaved()
-    } catch (err) {
-      setErrors({ ...(err as ApiError).fields, _: (err as ApiError).message })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal open onClose={onClose} title={field ? t('common.edit') : t('settings.field.new')}>
-      <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-        {errors._ && <div className="sm:col-span-2"><Alert tone="red">{errors._}</Alert></div>}
-        <Field label={t('settings.field.labelSo')} required error={errors.labelSo}><input className="input" value={f.labelSo} onChange={(e) => setF({ ...f, labelSo: e.target.value })} /></Field>
-        <Field label={t('settings.field.labelEn')} required error={errors.labelEn}><input className="input" value={f.labelEn} onChange={(e) => setF({ ...f, labelEn: e.target.value })} /></Field>
-        <Field label={t('settings.field.key')} required error={errors.fieldKey} hint="e.g. previous_school">
-          <input className="input font-mono" value={f.fieldKey} onChange={(e) => setF({ ...f, fieldKey: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
-        </Field>
-        <Field label={t('settings.field.type')}>
-          <select className="input" value={f.fieldType} onChange={(e) => setF({ ...f, fieldType: e.target.value as typeof f.fieldType })}>
-            {['text', 'textarea', 'number', 'date', 'select', 'checkbox', 'phone'].map((x) => <option key={x}>{x}</option>)}
-          </select>
-        </Field>
-        {f.fieldType === 'select' && (
-          <Field label={t('settings.field.options')} error={errors.options} className="sm:col-span-2">
-            <textarea rows={4} className="input" value={f.options} onChange={(e) => setF({ ...f, options: e.target.value })} />
-          </Field>
-        )}
-        <Field label={t('classes.order')}><input type="number" className="input tabular" value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: Number(e.target.value) })} /></Field>
-        <div className="flex flex-col justify-end gap-3 pb-1">
-          <Switch checked={f.isRequired} onChange={(v) => setF({ ...f, isRequired: v })} label={t('common.required')} />
-          <Switch checked={f.isActive} onChange={(v) => setF({ ...f, isActive: v })} label={t('common.active')} />
-        </div>
-        <div className="flex justify-end gap-2 sm:col-span-2">
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" loading={busy}>{t('common.save')}</Button>
-        </div>
-      </form>
-    </Modal>
   )
 }

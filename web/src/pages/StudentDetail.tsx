@@ -8,13 +8,14 @@ import { DeleteDialog } from '../components/DeleteDialog'
 import { EditFeesModal } from '../components/EditFeesModal'
 import { FamilyModal, MoveFamilyModal } from '../components/FamilyDialogs'
 import { feePlanFromServer, feePlanTotal, useFeeBreakdown } from '../components/FeePlanEditor'
+import { EditablePhoto } from '../components/PhotoEditor'
 import { HifdhStudentCard } from '../components/hifdh/StudentCard'
 import { Alert, Avatar, Badge, Button, Card, ErrorState, InvoiceStatusBadge, Modal, Spinner, TableWrap, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ageFrom, date, money, periodLabel, shortDate } from '../lib/format'
 import { useApi } from '../lib/hooks'
-import { formNumbers } from '@shared/constants'
+import { fieldModes, formNumbers, isUnanswered, type FieldSection, type FormFieldKey } from '@shared/constants'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { STATUS_COLORS } from '../lib/colors'
@@ -82,6 +83,9 @@ export default function StudentDetail() {
   const navigate = useNavigate()
   const cur = app?.currency ?? 'USD'
   const nums = formNumbers(app?.hiddenSections ?? [])
+  const modes = app?.fieldModes ?? fieldModes({ hidden: app?.hiddenSections ?? [] })
+  /** A question taken off the form is still shown where it was answered before. */
+  const shows = (k: FormFieldKey, ...v: unknown[]) => modes[k] !== 'off' || v.some((x) => !isUnanswered(k, x))
   const { data: s, error, loading, reload } = useApi<Detail>(`/students/${id}`)
   const fields = useApi<EnrollmentField[]>(can('students.write') ? '/settings/enrollment-fields' : null)
   const [editOpen, setEditOpen] = useState(false)
@@ -121,7 +125,15 @@ export default function StudentDetail() {
     }
   }
 
-  const fieldDefs = (fields.data ?? []).filter((f) => s.custom_fields && f.field_key in s.custom_fields)
+  /** Answers to the questions the school added, in the part of the form they belong to. */
+  const added = (section: FieldSection) =>
+    (fields.data ?? [])
+      .filter((f) => f.section === section && s.custom_fields && f.field_key in s.custom_fields)
+      .map((f) => {
+        const v = s.custom_fields?.[f.field_key]
+        return <Info key={f.id} label={lang === 'so' ? f.label_so : f.label_en}>{typeof v === 'boolean' ? (v ? t('common.yes') : t('common.no')) : String(v ?? '')}</Info>
+      })
+  const confirmed = ([['consentInfoAccurate', s.consent_info_accurate], ['consentNotifyChanges', s.consent_notify_changes], ['consentDataUse', s.consent_data_use], ['signedBy', s.signed_by]] as const).every(([k, v]) => modes[k] === 'off' || Boolean(v))
 
   return (
     <div className="space-y-5">
@@ -131,7 +143,7 @@ export default function StudentDetail() {
 
       {/* Header */}
       <div className="card flex flex-col gap-5 p-6 md:flex-row md:items-center">
-        <Avatar name={s.full_name} size="lg" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+        {can('students.write') ? <EditablePhoto id={s.id} name={s.full_name} size="xl" tone={s.gender === 'female' ? 'amber' : 'burgundy'} /> : <Avatar student={s.id} name={s.full_name} size="xl" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />}
         <div className="flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-heading text-2xl font-bold text-charcoal-900">{s.full_name}</h1>
@@ -166,7 +178,7 @@ export default function StudentDetail() {
         </div>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-3">
+      <div className="grid gap-5 [&>*]:min-w-0 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
           {/* Health alert banner first: staff must see it */}
           {[s.medical_notes, s.regular_medication, s.things_to_avoid, s.allergies].some(Boolean) && (
@@ -193,10 +205,11 @@ export default function StudentDetail() {
                   </span>
                 )}
               </Info>
-              <Info label={t('enroll.phoneAlt')}>{s.guardian_phone_alt}</Info>
-              <Info label={t('form.dob')}>{s.date_of_birth ? date(s.date_of_birth, lang) : null}</Info>
+              {shows('guardianPhoneAlt', s.guardian_phone_alt) && <Info label={t('enroll.phoneAlt')}>{s.guardian_phone_alt}</Info>}
+              {shows('dateOfBirth', s.date_of_birth) && <Info label={t('form.dob')}>{s.date_of_birth ? date(s.date_of_birth, lang) : null}</Info>}
               <Info label={t('enroll.date')}>{date(s.enrollment_date, lang)}</Info>
               {s.address !== undefined && <Info label={t('enroll.address')}>{s.address}</Info>}
+              {added('child')}
             </dl>
             {can('students.write') && (
               <div className="no-print mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
@@ -209,20 +222,22 @@ export default function StudentDetail() {
           <div className="grid gap-5 lg:grid-cols-2">
             {nums.pickup && <Card title={`${nums.pickup}. ${t('form.s2')}`}>
               <dl className="grid gap-4 sm:grid-cols-2">
-                <Info label={t('form.pickupName')}>{s.pickup_name}</Info>
-                <Info label={t('form.pickupRelation')}>{s.pickup_relation}</Info>
-                <Info label={t('form.pickupPhone')}><span className="tabular">{s.pickup_phone}</span></Info>
-                <Info label={t('form.emergencyName')}>
+                {shows('pickupName', s.pickup_name) && <Info label={t('form.pickupName')}>{s.pickup_name}</Info>}
+                {shows('pickupRelation', s.pickup_relation) && <Info label={t('form.pickupRelation')}>{s.pickup_relation}</Info>}
+                {shows('pickupPhone', s.pickup_phone) && <Info label={t('form.pickupPhone')}><span className="tabular">{s.pickup_phone}</span></Info>}
+                {shows('emergencyContactName', s.emergency_contact_name, s.emergency_contact_phone) && <Info label={t('form.emergencyName')}>
                   {s.emergency_contact_name}
                   {s.emergency_contact_phone && <span className="tabular block text-slate-500">{s.emergency_contact_phone}</span>}
-                </Info>
+                </Info>}
+                {added('pickup')}
               </dl>
             </Card>}
             {nums.learning && <Card title={`${nums.learning}. ${t('form.s3')}`}>
               <dl className="grid gap-4 sm:grid-cols-2">
-                <Info label={t('form.quranLevel')}>{s.quran_level}</Info>
-                <Info label={t('form.currentSurahs')}>{s.current_surahs}</Info>
-                <Info label={t('form.canReadQuran')}>{s.can_read_quran === null ? null : s.can_read_quran ? t('common.yes') : t('common.no')}</Info>
+                {shows('quranLevel', s.quran_level) && <Info label={t('form.quranLevel')}>{s.quran_level}</Info>}
+                {shows('currentSurahs', s.current_surahs) && <Info label={t('form.currentSurahs')}>{s.current_surahs}</Info>}
+                {shows('canReadQuran', s.can_read_quran) && <Info label={t('form.canReadQuran')}>{s.can_read_quran === null ? null : s.can_read_quran ? t('common.yes') : t('common.no')}</Info>}
+                {added('learning')}
               </dl>
             </Card>}
             {nums.character && <Card title={`${nums.character}. ${t('form.s4')}`}>
@@ -230,42 +245,34 @@ export default function StudentDetail() {
                 {(s.temperament ?? []).length ? s.temperament.map((k) => <Badge key={k} tone="burgundy">{t(`form.temp.${k}` as never)}</Badge>) : <span className="text-sm text-slate-400">—</span>}
               </div>
               <dl className="grid gap-4 sm:grid-cols-2">
-                <Info label={t('form.likes')}>{s.likes}</Info>
-                <Info label={t('form.dislikes')}>{s.dislikes}</Info>
+                {shows('likes', s.likes) && <Info label={t('form.likes')}>{s.likes}</Info>}
+                {shows('dislikes', s.dislikes) && <Info label={t('form.dislikes')}>{s.dislikes}</Info>}
+                {added('character')}
               </dl>
             </Card>}
+            {nums.health && added('health').length > 0 && <Card title={`${nums.health}. ${t('form.s5')}`}><dl className="grid gap-4 sm:grid-cols-2">{added('health')}</dl></Card>}
             {nums.other && <Card title={`${nums.other}. ${t('form.s6')}`}>
               {s.notes ? <p className="whitespace-pre-line text-sm text-charcoal-800">{s.notes}</p> : <p className="text-sm text-slate-400">—</p>}
-              {fieldDefs.length > 0 && (
-                <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-                  {fieldDefs.map((f) => {
-                    const v = s.custom_fields?.[f.field_key]
-                    return (
-                      <Info key={f.id} label={lang === 'so' ? f.label_so : f.label_en}>
-                        {typeof v === 'boolean' ? (v ? t('common.yes') : t('common.no')) : String(v ?? '')}
-                      </Info>
-                    )
-                  })}
-                </dl>
-              )}
+              {added('other').length > 0 && <dl className="mt-4 grid gap-4 sm:grid-cols-2">{added('other')}</dl>}
             </Card>}
           </div>
 
           {nums.consent && <Card title={`${nums.consent}. ${t('form.s7')}`}>
             <div className="flex flex-wrap items-center gap-2">
-              {s.consent_media ? (
+              {modes.consentMedia === 'off' && !s.consent_media ? null : s.consent_media ? (
                 <Badge tone="green" icon={<Camera className="h-3 w-3" />}>{t('form.mediaYes')}</Badge>
               ) : (
                 <Badge tone="red" icon={<CameraOff className="h-3 w-3" />}>{t('form.mediaNo')}</Badge>
               )}
-              {s.consent_info_accurate && s.consent_notify_changes && s.consent_data_use && s.signed_by ? (
+              {confirmed ? (
                 <Badge tone="green" icon={<ShieldCheck className="h-3 w-3" />}>
-                  {t('form.confirmedBy', { name: s.signed_by, date: s.signed_on ? date(s.signed_on, lang) : '—' })}
+                  {t('form.confirmedBy', { name: s.signed_by ?? s.guardian_name ?? '—', date: s.signed_on ? date(s.signed_on, lang) : '—' })}
                 </Badge>
               ) : (
                 <Badge tone="amber">{t('form.notConfirmed')}</Badge>
               )}
             </div>
+            {added('consent').length > 0 && <dl className="mt-4 grid gap-4 sm:grid-cols-2">{added('consent')}</dl>}
           </Card>}
 
           {s.invoices && (
@@ -318,7 +325,7 @@ export default function StudentDetail() {
                 {s.siblings.map((b) => (
                   <li key={b.id}>
                     <Link to={`/students/${b.id}`} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 hover:border-burgundy-300 hover:bg-cream-50">
-                      <Avatar name={b.full_name} size="sm" />
+                      <Avatar student={b.id} name={b.full_name} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-semibold text-charcoal-900">{b.full_name}</div>
                         <div className="text-[11px] text-slate-500">{b.admission_no} · {b.class_name ?? '—'}</div>

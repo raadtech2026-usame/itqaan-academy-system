@@ -544,3 +544,7 @@ export function subacJuz(surahFrom: number, surahTo: number): { juzFrom: number;
   const hi = Math.max(surahFrom, surahTo)
   return { juzFrom: juzOfAyah(lo, 1), juzTo: juzOfAyah(hi, SURAHS[hi - 1].ayahs) }
 }
+
+/** two = a morning and an afternoon subac, each on its own; one = one subac a day; choice = the teacher picks the time. */
+export const SUBAC_MODES = ['two', 'one', 'choice'] as const
+export type SubacMode = (typeof SUBAC_MODES)[number]

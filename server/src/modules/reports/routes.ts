@@ -301,7 +301,7 @@ reportsRouter.get('/profit', requirePermission('reports.read', 'expenses.read'),
 reportsRouter.get('/payments', requirePermission('reports.read', 'fees.read'), async (req, res) => {
   const { from, to, classId } = parseRange(req.query)
   const rows = await many(
-    `SELECT p.receipt_no, p.paid_on, p.amount, p.method, p.reference, i.invoice_no, i.period,
+    `SELECT s.id AS student_id, p.receipt_no, p.paid_on, p.amount, p.method, p.reference, i.invoice_no, i.period,
             s.full_name, s.admission_no, c.name AS class_name, u.full_name AS received_by
        FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN students s ON s.id = p.student_id
        LEFT JOIN classes c ON c.id = s.class_id LEFT JOIN users u ON u.id = p.received_by
@@ -320,7 +320,7 @@ reportsRouter.get('/roster', requirePermission('students.read'), async (req, res
   const admin = can(req.user!, 'fees.read')
   const contact = seesAllClasses(req.user!) || perms.teacherCanViewGuardianContact
   const rows = await many(
-    `SELECT s.admission_no, s.full_name, s.gender, s.date_of_birth, c.name AS class_name, s.enrollment_date,
+    `SELECT s.id, s.admission_no, s.full_name, s.gender, s.date_of_birth, c.name AS class_name, s.enrollment_date,
             ${contact ? `s.guardian_name, s.guardian_relation, s.guardian_phone, s.pickup_name, s.pickup_relation, s.pickup_phone,
             s.emergency_contact_name, s.emergency_contact_phone, s.address,` : ''}
             s.quran_level, s.current_surahs, s.can_read_quran, s.temperament, s.consent_media
@@ -343,7 +343,7 @@ reportsRouter.get('/health', requirePermission('students.read'), async (req, res
     throw forbidden('Health information is not shared with teachers')
   }
   const rows = await many(
-    `SELECT s.admission_no, s.full_name, c.name AS class_name, s.guardian_name, s.guardian_phone,
+    `SELECT s.id, s.admission_no, s.full_name, c.name AS class_name, s.guardian_name, s.guardian_phone,
             s.medical_notes, s.regular_medication, s.things_to_avoid, s.allergies
        FROM students s LEFT JOIN classes c ON c.id = s.class_id
       WHERE s.status = 'active' AND ($1::int IS NULL OR s.class_id = $1)

@@ -224,7 +224,7 @@ export default function Attendance() {
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                             <div className="flex min-w-0 flex-1 items-center gap-3">
                               <span className="tabular w-5 text-right text-xs text-slate-400">{i + 1}</span>
-                              <Avatar name={s.full_name} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+                              <Avatar student={s.student_id} name={s.full_name} size="sm" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
                               <div className="min-w-0">
                                 <div className="truncate text-sm font-semibold text-charcoal-900">{s.full_name}</div>
                                 <div className="text-[11px] text-slate-500">

@@ -2,7 +2,7 @@ import { Ban, Download, FilePlus2, FileText, Pencil, Printer, Receipt, Search, T
 import { isApp } from '../lib/app'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Card, EmptyState, ErrorState, Field, InvoiceStatusBadge, Modal, PageHeader, Pagination, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
+import { Avatar, Alert, Button, Card, EmptyState, ErrorState, Field, InvoiceStatusBadge, Modal, PageHeader, Pagination, Segmented, Spinner, TableWrap, Tabs, td, th } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { logoUrl } from '../lib/brand'
@@ -200,8 +200,7 @@ function InvoicesTab() {
                   <tr key={r.id} className="cursor-pointer hover:bg-cream-50" onClick={() => navigate(`/fees/invoices/${r.id}`)}>
                     <td className={`${td} font-semibold text-burgundy-800`}>{r.invoice_no}</td>
                     <td className={td}>
-                      <div className="font-semibold text-charcoal-900">{r.student_name}</div>
-                      <div className="text-[11px] text-slate-500">{r.admission_no} · {r.class_name}</div>
+                      <div className="flex items-center gap-2.5"><Avatar student={r.student_id} name={r.student_name} size="sm" /><div className="min-w-0"><div className="font-semibold text-charcoal-900">{r.student_name}</div><div className="text-[11px] text-slate-500">{r.admission_no} · {r.class_name}</div></div></div>
                     </td>
                     <td className={td}>{periodLabel(r.period, lang)}</td>
                     <td className={`${td} ${r.overdue ? 'font-semibold text-red-600' : ''}`}>{date(r.due_date, lang)}</td>
@@ -334,7 +333,7 @@ function InvoiceModal({ id, onClose, onChanged }: { id: number; onClose: () => v
           <div className="grid gap-4 text-sm sm:grid-cols-2">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('fees.billTo')}</div>
-              <div className="mt-1 font-semibold text-charcoal-900">{inv.student_name}</div>
+              <div className="mt-1 flex items-center gap-2 font-semibold text-charcoal-900"><Avatar student={inv.student_id} name={inv.student_name} size="sm" />{inv.student_name}</div>
               <div className="text-xs text-slate-500">{inv.admission_no} · {inv.class_name}</div>
               <div className="text-xs text-slate-500">{inv.guardian_name} · {inv.guardian_phone}</div>
             </div>
@@ -615,7 +614,8 @@ function QuickPaymentModal({ onClose, onDone }: { onClose: () => void; onDone: (
                 onClick={() => navigate(`/fees/invoices/${r.id}`)}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-cream-50"
               >
-                <div>
+                <Avatar student={r.student_id} name={r.student_name} size="sm" />
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-charcoal-900">{r.student_name}</div>
                   <div className="text-[11px] text-slate-500">{r.invoice_no} · {periodLabel(r.period, lang)} · {r.class_name}</div>
                 </div>

@@ -11,8 +11,9 @@ import { assertClassAccess, classScope } from '../auth/scope.js'
 import { can, seesAllClasses } from '../auth/permissions.js'
 import { createInvoiceForStudent, feePlanSchema, getFeePlan, periodSchema, recordPayment, upsertFeePlan } from '../fees/service.js'
 import { getSetting, listEnrollmentFields, validateCustomFields } from '../settings/service.js'
-import { TEMPERAMENTS, type FormSectionKey } from '../../../../shared/constants.js'
+import { fieldModes, FORM_FIELD_KEYS, isUnanswered, TEMPERAMENTS, type FieldMode, type FormFieldKey, type FormSectionKey } from '../../../../shared/constants.js'
 import { guardianSchema } from '../guardians/routes.js'
+import { photoSchema, savePhoto } from '../photos/service.js'
 import { PHONE_KEY_SQL, phoneKey, upsertGuardian } from '../guardians/service.js'
 
 export const studentsRouter = Router()
@@ -94,20 +95,46 @@ const PROFILE_COLUMNS = [
   ['signedOn', 'signed_on'],
 ] as const satisfies readonly (readonly [keyof StudentInput, string])[]
 
-/** Which saved columns belong to each part of the form that a school can leave out. */
-const SECTION_COLUMNS: Record<FormSectionKey, string[]> = {
-  pickup: ['pickup_name', 'pickup_relation', 'pickup_phone', 'emergency_contact_name', 'emergency_contact_phone'],
-  learning: ['quran_level', 'current_surahs', 'can_read_quran'],
-  character: ['temperament', 'likes', 'dislikes'],
-  health: ['medical_notes', 'regular_medication', 'things_to_avoid', 'allergies'],
-  other: ['notes', 'custom_fields'],
-  consent: ['consent_info_accurate', 'consent_notify_changes', 'consent_data_use', 'consent_media', 'signed_by', 'signed_on'],
+/** The column behind each question of the form; the parent's own details are kept on the family record instead. */
+const FIELD_COLUMNS: Partial<Record<FormFieldKey, string>> = {
+  ...Object.fromEntries(PROFILE_COLUMNS),
+  dateOfBirth: 'date_of_birth',
+  enrollmentDate: 'enrollment_date',
+  medicalNotes: 'medical_notes',
+  notes: 'notes',
+}
+const PARENT_FIELDS = ['guardianRelation', 'guardianPhoneAlt', 'address'] as const
+
+/** Answers to questions that are not on this school's form are dropped, whoever sent them. */
+function dropUnasked(s: StudentInput, modes: Record<FormFieldKey, FieldMode>): StudentInput {
+  const out: Record<string, unknown> = { ...s }
+  for (const key of FORM_FIELD_KEYS) {
+    if (modes[key] !== 'off' || !(key in out)) continue
+    const parent = (PARENT_FIELDS as readonly string[]).includes(key) || key === 'enrollmentDate'
+    out[key] = parent ? undefined : key === 'temperament' ? [] : key.startsWith('consent') ? false : null
+  }
+  return out as StudentInput
+}
+
+/** Required questions left empty. `before` = the saved student: what was never answered does not block an edit. */
+function assertAnswered(s: Record<string, unknown>, modes: Record<FormFieldKey, FieldMode>, before?: Record<string, any>) {
+  const fields: Record<string, string> = {}
+  for (const key of FORM_FIELD_KEYS) {
+    if (modes[key] !== 'required' || !isUnanswered(key, s[key])) continue
+    if (before) {
+      const col = FIELD_COLUMNS[key] ?? { guardianRelation: 'guardian_relation', guardianPhoneAlt: 'guardian_phone_alt', address: 'address' }[key as string]
+      if (!col || isUnanswered(key, before[col])) continue
+    }
+    fields[`student.${key}`] = 'This field is required'
+  }
+  if (Object.keys(fields).length) throw badRequest('Some required questions are not answered', { fields })
 }
 
 const profileValues = (s: StudentInput) => PROFILE_COLUMNS.map(([k]) => s[k])
 
 const enrollSchema = z.object({
   student: studentSchema,
+  photo: photoSchema.nullable().optional(),
   feePlan: feePlanSchema,
   /** One-time registration fee (Lacagta Diiwaangelinta), billed on the first invoice. 0 = none. */
   registrationFee: z.coerce.number().finite().min(0).max(1_000_000).default(0),
@@ -123,15 +150,6 @@ const enrollSchema = z.object({
     .optional(),
 })
 
-/** The parent's confirmation (section 7 of the paper form) is needed at enrollment, where the school uses it. */
-function assertConsent(s: StudentInput) {
-  const fields: Record<string, string> = {}
-  if (!s.consentInfoAccurate) fields['student.consentInfoAccurate'] = 'The parent must confirm the information is correct'
-  if (!s.consentNotifyChanges) fields['student.consentNotifyChanges'] = 'The parent must agree to report changes'
-  if (!s.consentDataUse) fields['student.consentDataUse'] = 'The parent must agree to the use of this information'
-  if (Object.keys(fields).length) throw badRequest('The parent has not confirmed the form', { fields })
-}
-
 async function nextAdmissionNo(db: Queryable) {
   const r = await one<{ n: number }>(`SELECT nextval('admission_no_seq')::int AS n`, [], db)
   const school = currentSchool()
@@ -144,9 +162,18 @@ async function assertActiveClass(db: Queryable, classId: number) {
   return c
 }
 
-async function checkCustomFields(input: Record<string, unknown> | undefined, db: Queryable) {
-  const defs = await listEnrollmentFields(true, db)
+/** Answers to the questions the school added. With `before` (an edit), answers to questions no longer asked are kept. */
+async function checkCustomFields(input: Record<string, unknown> | undefined, hidden: readonly FormSectionKey[], db: Queryable, before?: Record<string, unknown>) {
+  const defs = (await listEnrollmentFields(true, db)).filter((f) => f.section === 'child' || !hidden.includes(f.section))
   const { values, errors } = validateCustomFields(defs, input)
+  if (before) {
+    for (const f of defs) {
+      // A question made required later does not block editing a child who never answered it.
+      if (errors[`customFields.${f.field_key}`] && isUnanswered(f.field_key, input?.[f.field_key]) && isUnanswered(f.field_key, before[f.field_key])) delete errors[`customFields.${f.field_key}`]
+    }
+    const asked = new Set(defs.map((f) => f.field_key))
+    for (const [k, v] of Object.entries(before)) if (!asked.has(k)) values[k] = v
+  }
   if (Object.keys(errors).length) {
     throw badRequest('Some enrollment fields are invalid', {
       fields: Object.fromEntries(Object.entries(errors).map(([k, v]) => [`student.${k}`, v])),
@@ -167,15 +194,19 @@ async function assertStudentClass(user: SessionUser, classId: number | null, db:
 // The fee plan and first invoice are part of enrolling; taking money at the desk needs the fees permission.
 studentsRouter.post('/enroll', requirePermission('students.write'), async (req, res) => {
   const d = enrollSchema.parse(req.body)
-  const { hidden } = await getSetting('enrollment')
-  if (!hidden.includes('consent')) assertConsent(d.student)
+  const form = await getSetting('enrollment')
+  const { hidden } = form
+  const modes = fieldModes(form)
+  d.student = dropUnasked(d.student, modes)
+  if (modes.photo === 'off') d.photo = null
+  assertAnswered({ ...d.student, photo: d.photo }, modes)
   // A school without the finance part never bills anyone.
   if (!currentSchool().modules.includes('finance')) Object.assign(d, { invoice: { create: false }, registrationFee: 0, payment: undefined })
   if (d.payment && d.payment.amount > 0 && !can(req.user!, 'fees.write')) throw forbidden('You are not allowed to record payments')
   const result = await tx(async (c) => {
     await assertStudentClass(req.user!, d.student.classId, c)
     const cls = await assertActiveClass(c, d.student.classId)
-    const customFields = hidden.includes('other') ? {} : await checkCustomFields(d.student.customFields, c)
+    const customFields = await checkCustomFields(d.student.customFields, hidden, c)
     const admissionNo = await nextAdmissionNo(c)
     const s = d.student
     // Parent details live on the family (guardian) record; triggers copy them onto the child.
@@ -188,10 +219,11 @@ studentsRouter.post('/enroll', requirePermission('students.write'), async (req, 
         admissionNo, s.fullName, s.gender, s.dateOfBirth, s.classId, s.enrollmentDate ?? todayISO(), guardianId,
         s.medicalNotes, s.notes, JSON.stringify(customFields), req.user!.id,
         // Without the confirmation part nobody signed anything, so no signature is written.
-        ...profileValues(hidden.includes('consent') ? { ...s, signedBy: null, signedOn: null } : { ...s, signedBy: s.signedBy ?? s.guardianName, signedOn: s.signedOn ?? todayISO() }),
+        ...profileValues(modes.signedBy === 'off' ? { ...s, signedBy: null, signedOn: null } : { ...s, signedBy: s.signedBy ?? s.guardianName, signedOn: s.signedOn ?? todayISO() }),
       ],
       c,
     )
+    if (d.photo) await savePhoto(c, student.id, d.photo, req.user!.id)
     const breakdown = await upsertFeePlan(c, student.id, d.feePlan, req.user!.id)
 
     let invoice = null
@@ -397,17 +429,20 @@ studentsRouter.get('/:id', async (req, res) => {
 
 studentsRouter.put('/:id', requirePermission('students.write'), async (req, res) => {
   const id = parseId(req.params.id)
-  const s = studentSchema.parse(req.body)
+  const input = studentSchema.parse(req.body)
   const row = await tx(async (c) => {
     const existing = await one('SELECT * FROM students WHERE id = $1', [id], c)
     if (!existing) throw notFound('Student')
     await assertStudentClass(req.user!, existing.class_id, c)
+    const form = await getSetting('enrollment', c)
+    const modes = fieldModes(form)
+    const s = dropUnasked(input, modes)
+    assertAnswered(s, modes, existing)
     if (existing.class_id !== s.classId) {
       await assertStudentClass(req.user!, s.classId, c)
       await assertActiveClass(c, s.classId)
     }
-    const { hidden } = await getSetting('enrollment', c)
-    const customFields = hidden.includes('other') ? {} : await checkCustomFields(s.customFields, c)
+    const customFields = await checkCustomFields(s.customFields, form.hidden, c, existing.custom_fields ?? {})
     // Editing the parent here updates the family record, so every sibling shows the same details.
     const guardianId = await upsertGuardian(c, { ...s, guardianId: s.guardianId ?? existing.guardian_id })
     const r = await one(
@@ -422,11 +457,10 @@ studentsRouter.put('/:id', requirePermission('students.write'), async (req, res)
       ],
       c,
     )
-    // Parts this school left out are not on the form, so what they held stays as it was.
-    const keep = hidden.flatMap((k) => SECTION_COLUMNS[k])
+    // Questions this school left out are not on the form, so what they held stays as it was.
+    const keep = FORM_FIELD_KEYS.filter((k) => modes[k] === 'off' && FIELD_COLUMNS[k]).map((k) => FIELD_COLUMNS[k]!)
     if (keep.length) {
-      const val = (col: string) => (col === 'custom_fields' ? JSON.stringify(existing[col]) : existing[col])
-      await c.query(`UPDATE students SET ${keep.map((col, i) => `${col}=$${i + 2}`).join(', ')} WHERE id=$1`, [id, ...keep.map(val)])
+      await c.query(`UPDATE students SET ${keep.map((col, i) => `${col}=$${i + 2}`).join(', ')} WHERE id=$1`, [id, ...keep.map((col) => existing[col])])
     }
     // A family left without children (child moved to another parent) is removed.
     if (existing.guardian_id !== guardianId) {
