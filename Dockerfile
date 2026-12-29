@@ -37,9 +37,6 @@ COPY --chown=node:node server/migrations ./server/migrations
 COPY --from=build --chown=node:node /app/server/dist ./server/dist
 COPY --from=build --chown=node:node /app/web/dist ./web/dist
 
-ARG SOURCE_COMMIT=dev
-ENV APP_VERSION=${SOURCE_COMMIT}
-
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \

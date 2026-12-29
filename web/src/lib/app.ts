@@ -66,3 +66,10 @@ export async function startApp() {
     else App.exitApp()
   })
 }
+
+/** The version of the app installed on this phone (null in a browser). */
+export async function installedVersion(): Promise<string | null> {
+  if (!isApp) return null
+  const { App } = await import('@capacitor/app')
+  return (await App.getInfo()).version
+}

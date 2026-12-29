@@ -2,6 +2,7 @@ import { Activity, AlertTriangle, ArrowRight, Building2, CalendarClock, Graduati
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, EmptyState, Field, Segmented, Spinner, TableWrap, td, th } from '../components/ui'
+import { Version } from '../components/Version'
 import { api, ApiError } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { useToast } from '../lib/toast'
@@ -115,7 +116,7 @@ function Panel({ owner, onLogout }: { owner: Owner; onLogout: () => void }) {
           </div>
         </div>
         <nav className="space-y-1">{nav((on) => `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${on ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white'}`)}</nav>
-        <div className="mt-auto border-t border-white/10 px-3 pt-4 text-xs text-slate-400">{owner.username}</div>
+        <div className="mt-auto border-t border-white/10 px-3 pt-4 text-xs text-slate-400">{owner.username}<Version className="mt-1 text-[11px]" /></div>
       </aside>
 
       <div className="min-w-0">
@@ -141,6 +142,7 @@ function Panel({ owner, onLogout }: { owner: Owner; onLogout: () => void }) {
             )
             : view === 'schools' ? <SchoolList list={list} onOpen={openSchool} add={add} />
             : <Home list={list} onOpen={openSchool} onAll={() => go('schools')} onActivity={() => go('activity')} add={add} />}
+          <Version className="text-center text-xs text-slate-500 lg:hidden" />
         </main>
       </div>
       {adding && <NewSchool onClose={() => setAdding(false)} onSaved={(a) => { setAdding(false); setAccess(a); load() }} />}

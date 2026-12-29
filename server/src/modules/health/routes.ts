@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { config } from '../../config.js'
+import { release } from '../../release.js'
 import { defaultSchool } from '../../schools/registry.js'
 
 export const healthRouter = Router()
@@ -13,11 +13,12 @@ healthRouter.get('/', async (_req, res) => {
       status: 'ok',
       db: 'up',
       dbLatencyMs: Date.now() - started,
-      version: config.appVersion,
+      version: release()?.version ?? null,
+      releasedAt: release()?.releasedAt ?? null,
       uptimeSeconds: Math.round(process.uptime()),
       time: new Date().toISOString(),
     })
   } catch {
-    res.status(503).json({ status: 'degraded', db: 'down', version: config.appVersion })
+    res.status(503).json({ status: 'degraded', db: 'down', version: release()?.version ?? null })
   }
 })

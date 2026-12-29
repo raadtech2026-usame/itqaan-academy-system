@@ -1,8 +1,11 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { config } from './config.js'
 import { migrate } from './migrate.js'
+import { recordRelease } from './release.js'
 import { inSchool } from './schools/context.js'
-import { closeAll, defaultSchool, startPlatform } from './schools/registry.js'
+import { closeAll, defaultSchool, platformPool, startPlatform } from './schools/registry.js'
 import { ensureBaseData } from './seed.js'
 
 async function waitForDb(attempts = 30) {
@@ -29,7 +32,10 @@ async function main() {
   })
   // The other schools come up after the first one is already serving, and cannot take it down.
   startPlatform().then(
-    () => console.log('[platform] ready'),
+    () => {
+      console.log('[platform] ready')
+      return recordRelease(platformPool, path.dirname(fileURLToPath(import.meta.url))).catch((e) => console.error('[itqaan] version not recorded:', (e as Error).message))
+    },
     (e) => console.error('[platform] not available:', (e as Error).message),
   )
 

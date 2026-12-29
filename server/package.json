@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../.env src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --packages=external --sourcemap --outfile=dist/index.js",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --packages=external --sourcemap --outfile=dist/index.js && node scripts/build-id.mjs",
     "start": "node --enable-source-maps dist/index.js",
     "migrate": "tsx --env-file-if-exists=../.env src/cli.ts migrate",
     "seed": "tsx --env-file-if-exists=../.env src/cli.ts seed",

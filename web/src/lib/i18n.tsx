@@ -27,6 +27,8 @@ const dict = {
   'nav.section.academics': ['Waxbarasho', 'Academics'],
   'nav.section.finance': ['Maaliyad', 'Finance'],
   'nav.section.admin': ['Maamul', 'Administration'],
+  'version.system': ['Nooca', 'Version'],
+  'version.app': ['App-ka', 'App'],
   'auth.logout': ['Ka bax', 'Sign out'],
   'auth.changePassword': ['Beddel furaha', 'Change password'],
   'role.admin': ['Maamulaha guud', 'Administrator'],

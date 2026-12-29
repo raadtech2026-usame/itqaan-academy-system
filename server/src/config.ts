@@ -35,5 +35,4 @@ export const config = {
   timezone: process.env.TZ ?? 'Africa/Mogadishu',
   migrationsDir: process.env.MIGRATIONS_DIR ?? path.join(serverRoot, 'migrations'),
   webDist: process.env.WEB_DIST ?? path.resolve(serverRoot, '..', 'web', 'dist'),
-  appVersion: process.env.APP_VERSION ?? process.env.SOURCE_COMMIT ?? '1.0.0',
 }

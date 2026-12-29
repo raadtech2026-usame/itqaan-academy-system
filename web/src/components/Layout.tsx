@@ -10,6 +10,7 @@ import { date } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { todayISO } from '../lib/format'
 import { Avatar } from './ui'
+import { Version } from './Version'
 import { ChangePasswordModal } from './ChangePassword'
 import { NAV } from '../lib/nav'
 
@@ -65,6 +66,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {app?.school.address}
         <br />
         {app?.school.phone}
+        <Version className="mt-2 border-t border-white/10 pt-2 text-cream-300/80" />
       </div>
     </div>
   )

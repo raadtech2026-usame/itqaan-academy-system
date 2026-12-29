@@ -194,6 +194,15 @@ npm run db:down      # stop local Postgres
 
 ---
 
+## Versions
+
+The system numbers itself: when the server starts with code it has not run before, it takes the next number
+(1.32, 1.33, …) and keeps the date in the table `releases` of the owner's database. A restart keeps the number.
+It is shown at the bottom of the menu and in `/api/health`. In the phone app the app's own version (1.0.N, from the
+Android build) is shown below it. Nothing has to be raised by hand.
+
+---
+
 ## Deployment (Hostinger VPS + Coolify)
 
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the full step-by-step guide. Short version:
@@ -213,7 +222,7 @@ All endpoints are under `/api`. Every request except `GET` needs the header
 
 | Module | Endpoints |
 |---|---|
-| health | `GET /health` |
+| health | `GET /health` (also gives the running version) |
 | auth | `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/change-password` |
 | users | `GET/POST /users` · `PUT /users/:id` · `POST /users/:id/reset-password` |
 | classes | `GET/POST /classes` · `PUT/DELETE /classes/:id` |
