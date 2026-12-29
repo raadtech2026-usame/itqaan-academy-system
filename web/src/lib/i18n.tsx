@@ -231,7 +231,7 @@ const dict = {
   'form.s1': ['Xogta Cunuga', 'Child Information'],
   'form.s2': ['Qofka Cunuga Keena', 'Person Who Brings the Child'],
   'form.s3': ['Xogta Barashada Cunuga', 'Learning Background'],
-  'form.s4': ['Dabeecadda iyo Baadiyaha Cunuga', 'Character & Behaviour'],
+  'form.s4': ['Dabeecadda iyo Dhaqanka Cunugga', 'Character & Behaviour'],
   'form.s5': ['Caafimaad iyo Daryeel', 'Health & Care'],
   'form.s6': ['Xog Dheeraad ah oo Waalidku Rabo inuu Sheego', 'Additional Information from the Parent'],
   'form.s7': ['Xaqiijinta Waalidka', 'Parent Confirmation'],
