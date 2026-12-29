@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="so">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ITQAAN</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; box-sizing: border-box; text-align: center; font-family: system-ui, sans-serif; background: #fdfcf9; color: #1f2937; }
+      svg { width: 64px; height: 64px; color: #692d40; }
+      h1 { margin: 8px 0 0; font-size: 20px; }
+      p { margin: 0; font-size: 15px; line-height: 1.5; color: #64748b; }
+      a { margin-top: 16px; padding: 14px 28px; border-radius: 12px; background: #692d40; color: #fff; font-size: 16px; font-weight: 600; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <!-- Shown by the app when the system cannot be reached. It must need no other file. -->
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2-1.5M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M2 2l20 20" /></svg>
+    <h1>Systemka lama gaarin</h1>
+    <p>Hubi internet-ka, kadibna mar kale isku day.<br />Check the internet connection and try again.</p>
+    <a href="https://app.itqaanacademy.com/">Mar kale isku day</a>
+    <script>
+      // Back by itself as soon as the phone is online again.
+      addEventListener('online', function () { location.replace('https://app.itqaanacademy.com/') })
+    </script>
+  </body>
+</html>

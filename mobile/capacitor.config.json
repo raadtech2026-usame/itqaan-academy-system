@@ -2,5 +2,9 @@
   "appId": "com.itqaanacademy.app",
   "appName": "ITQAAN",
   "webDir": "www",
-  "backgroundColor": "#fdfcf9"
+  "backgroundColor": "#fdfcf9",
+  "server": {
+    "url": "https://app.itqaanacademy.com",
+    "errorPath": "index.html"
+  }
 }

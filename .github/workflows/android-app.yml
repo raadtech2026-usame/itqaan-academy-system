@@ -5,7 +5,8 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'shared/**', 'mobile/**', 'package-lock.json', '.github/workflows/android-app.yml']
+    # The app opens the system itself, so changes to web/ need no new app.
+    paths: ['mobile/**', '.github/workflows/android-app.yml']
   workflow_dispatch:
 
 # Only the newest change matters.
@@ -31,14 +32,10 @@ jobs:
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
+        with: { node-version: 24 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - name: Pages for the app
-        run: |
-          npm ci --no-audit --no-fund
-          cd web && VITE_APP=1 npx vite build --outDir ../mobile/www --emptyOutDir
-      - name: Copy them into the Android project
+      - name: Prepare the Android project
         working-directory: mobile
         run: npm ci --no-audit --no-fund && npx cap sync android
       - name: Build and sign

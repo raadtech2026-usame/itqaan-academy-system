@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from './api'
-import { authHeaders, SERVER } from './app'
+import { authHeaders } from './app'
 
 /**
  * Students' pictures. One small list (student → key) is read after signing in; every place that shows a
@@ -44,7 +44,7 @@ function fetchPhoto(id: number, key: string, size: Size): Promise<string> {
   const at = `${id}/${key}?size=${size}`
   let p = blobs.get(at)
   if (!p) {
-    p = fetch(`${SERVER}/api/photos/${at}`, { credentials: 'same-origin', headers: authHeaders() }).then(async (r) => {
+    p = fetch(`/api/photos/${at}`, { credentials: 'same-origin', headers: authHeaders() }).then(async (r) => {
       if (!r.ok) throw new Error(String(r.status))
       return URL.createObjectURL(await r.blob())
     })

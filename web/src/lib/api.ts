@@ -1,4 +1,4 @@
-import { authHeaders, SERVER } from './app'
+import { authHeaders } from './app'
 
 export class ApiError extends Error {
   constructor(
@@ -24,7 +24,7 @@ export const setForbiddenHandler = (fn: (() => void) | null) => {
 }
 
 async function request<T>(method: Method, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${SERVER}/api${url}`, {
+  const res = await fetch(`/api${url}`, {
     method,
     credentials: 'same-origin',
     headers: {

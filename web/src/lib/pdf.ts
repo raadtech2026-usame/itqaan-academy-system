@@ -65,7 +65,6 @@ async function logo(): Promise<string | null> {
   try {
     // The source logo is 2560px; embed a 240px copy so PDFs stay small (~30 KB instead of ~400 KB).
     const img = new Image()
-    if (isApp) img.crossOrigin = 'anonymous' // the server is another address there
     img.src = url
     await img.decode()
     const canvas = document.createElement('canvas')

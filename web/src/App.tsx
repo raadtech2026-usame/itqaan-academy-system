@@ -5,6 +5,7 @@ import Layout from './components/Layout'
 import { ErrorState, Spinner } from './components/ui'
 import { useAuth } from './lib/auth'
 import { logoUrl } from './lib/brand'
+import { useFreshVersion } from './lib/fresh'
 import { useT } from './lib/i18n'
 import Login from './pages/Login'
 import { REPORT_PERMISSIONS } from './lib/permissions'
@@ -53,6 +54,7 @@ function ForcedPasswordChange() {
 export default function App() {
   const { user, ready, offline, retry } = useAuth()
   const { t } = useT()
+  useFreshVersion()
   if (!ready) return <Spinner />
   if (offline) {
     return (

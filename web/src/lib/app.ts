@@ -1,12 +1,8 @@
 /**
- * The phone app (mobile/, Capacitor) is this same website packed inside the app, so its pages are not on the
- * server's own address. Everything that differs from the browser is decided here.
+ * The phone app (mobile/, Capacitor) opens this same website inside the app, so a change to the system is in the
+ * app as soon as it is on the server. Everything that differs from the browser is decided here.
  */
-export const isApp = import.meta.env.VITE_APP === '1'
-/** Where the server is: the page's own address in a browser, the full address in the app. */
-export const SERVER = isApp ? (import.meta.env.VITE_SERVER ?? 'https://app.itqaanacademy.com') : ''
-/** An address the server gives ("/api/…") as something the app can load. */
-export const serverUrl = (path: string) => (path.startsWith('/api/') ? SERVER + path : path)
+export const isApp = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() === true
 
 const KEY = 'itq_token'
 let token: string | null = null
@@ -17,7 +13,7 @@ if (isApp) {
     /* storage unavailable: sign in each time */
   }
 }
-/** The app signs in with a token it keeps itself: cookies do not reach the server from inside an app. */
+/** The app signs in with a token it keeps itself, which lasts longer than a browser's session. */
 export function setToken(t: string | null) {
   if (!isApp) return
   token = t
