@@ -176,7 +176,7 @@ export function assess(actual: number, expMin: number, expMax: number, countedDa
   return { expMin, expMax, status: 'on_track', gapLines: 0 }
 }
 
-/** Grades a day's lesson by its lines: below the range = weak, inside = good, above = excellent. */
+/** Grades a day's lesson or revision by its lines: below the range = weak, inside = good, above = excellent. */
 export function gradeLines(lines: number, range: LineRange): HifdhResult {
   if (lines <= 0) return 'not_done'
   const n = Math.round(lines)
@@ -487,7 +487,7 @@ export function levelDuration(lines: number, quota: number, daysPerWeek: number)
 
 /**
  * Share of the marks earned for each result. A lesson inside the child's range (good) earns everything:
- * the child did what was asked. Revision is the teacher's judgement, so good stays at 80%.
+ * the child did what was asked. Revision inside the range earns 80%, above it everything.
  */
 export const GRADE_FACTOR: Record<HifdhKind, Record<HifdhResult, number>> = {
   sabaq: { excellent: 1, good: 1, weak: 0.5, not_done: 0 },

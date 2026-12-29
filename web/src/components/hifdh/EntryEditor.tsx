@@ -1,9 +1,9 @@
-import { X } from 'lucide-react'
+import { Lock, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { exactLines, type AyahRun } from '@shared/mushaf'
 import { SURAHS } from '@shared/quran'
 import { useT } from '../../lib/i18n'
-import { RESULT_COLORS, RESULTS, type Result } from '../../lib/hifdh'
+import { RESULT_COLORS, type Result } from '../../lib/hifdh'
 
 /** One lesson / revision being filled in on the daily form. */
 export interface Draft {
@@ -11,7 +11,7 @@ export interface Draft {
   ayahFrom: number | ''
   surahTo: number | ''
   ayahTo: number | ''
-  /** null = not chosen by hand (a lesson is then graded from its lines). */
+  /** What was saved, or 'not_done'; null = graded from the lines. */
   result: Result | null
   note: string
   /** Lines of a saved entry that has no surah/ayah (an old quick tick). */
@@ -119,30 +119,35 @@ export function RangePicker({ draft, choices, onChange, disabled, label }: { dra
   )
 }
 
-export function ResultChips({ value, onChange, disabled }: { value: Result | null; onChange: (r: Result) => void; disabled?: boolean }) {
+/**
+ * The grade follows from where the child stopped, so it is shown and not chosen.
+ * The one thing the teacher can say is that nothing was recited (offered while no ayahs are chosen).
+ */
+export function AutoResult({ value, onNotDone, disabled }: { value: Result | null; onNotDone: (on: boolean) => void; disabled?: boolean }) {
   const { t } = useT()
+  const graded = value && value !== 'not_done'
   return (
-    <div className="flex flex-wrap gap-1.5" role="radiogroup">
-      {RESULTS.map((r) => {
-        const on = value === r
-        return (
-          <button
-            key={r}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(r)}
-            className={`h-9 rounded-xl border px-3 text-xs font-bold transition disabled:cursor-not-allowed ${
-              on ? 'border-transparent text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-charcoal-900'
-            }`}
-            style={on ? { background: RESULT_COLORS[r] } : undefined}
-          >
-            {t(`hif.result.${r}` as never)}
-          </button>
-        )
-      })}
-    </div>
+    <>
+      {graded ? (
+        <span className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white" style={{ background: RESULT_COLORS[value] }} title={t('hif.autoResult')} aria-live="polite">
+          <Lock className="h-3.5 w-3.5" aria-hidden /> {t(`hif.result.${value}` as never)}
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-pressed={value === 'not_done'}
+          disabled={disabled}
+          onClick={() => onNotDone(value !== 'not_done')}
+          className={`h-9 rounded-xl border px-3 text-xs font-bold transition disabled:cursor-not-allowed ${
+            value === 'not_done' ? 'border-transparent text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-charcoal-900'
+          }`}
+          style={value === 'not_done' ? { background: RESULT_COLORS.not_done } : undefined}
+        >
+          {t('hif.result.not_done')}
+        </button>
+      )}
+      {!value && !disabled && <span className="text-xs text-slate-500">{t('hif.autoResult')}</span>}
+    </>
   )
 }
 

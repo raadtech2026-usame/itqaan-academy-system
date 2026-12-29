@@ -73,7 +73,7 @@ const rangeFields = {
 const entrySchema = z.object({
   ...rangeFields,
   lines: z.coerce.number().int().min(0).max(300).default(0),
-  /** Left out = graded from the lines against the child's range (lessons only). */
+  /** Only 'not_done' is taken from here; any other grade comes from the lines against the child's range. */
   result: z.enum(HIFDH_RESULTS).optional(),
   note: optionalText(255),
   /** Quick tick (✓): done as assigned, no surah/ayah range recorded. */
@@ -189,10 +189,10 @@ function entryValues(e: EntryInput, kind: 'sabaq' | 'murajaca', who: string) {
   }
   const { surahFrom, ayahFrom, surahTo, ayahTo } = e
   if (e.quick && !surahFrom) {
-    if (kind === 'sabaq' && e.lines < 1) throw badRequest(`${who}: enter the number of lines (sadar)`)
+    if (e.lines < 1) throw badRequest(`${who}: choose where the ${kind === 'sabaq' ? 'lesson' : 'revision'} starts and ends`)
     return { surahFrom: null, ayahFrom: null, surahTo: null, ayahTo: null, lines: e.lines }
   }
-  if (!surahFrom || !ayahFrom || !surahTo || !ayahTo) throw badRequest(`${who}: choose where the lesson starts and ends`)
+  if (!surahFrom || !ayahFrom || !surahTo || !ayahTo) throw badRequest(`${who}: choose where the ${kind === 'sabaq' ? 'lesson' : 'revision'} starts and ends`)
   if (!validAyah(surahFrom, ayahFrom) || !validAyah(surahTo, ayahTo)) throw badRequest(`${who}: that ayah does not exist in the surah`)
   if (surahFrom === surahTo && ayahTo < ayahFrom) throw badRequest(`${who}: the end comes before the start`)
   // The lines come from the mushaf itself, never from the client.
@@ -246,8 +246,7 @@ hifdhRouter.put('/sheet', requirePermission('hifdh.write'), async (req, res) => 
           continue
         }
         const v = entryValues(e, kind, st.full_name)
-        const result = e.result ?? (kind === 'sabaq' ? gradeLines(v.lines, levelOf.get(r.studentId)!.pace) : null)
-        if (!result) throw badRequest(`${st.full_name}: choose how the revision went`)
+        const result = e.result === 'not_done' ? 'not_done' : gradeLines(v.lines, levelOf.get(r.studentId)!.pace)
         if (!st.has_plan) {
           // Every child in a Qur'an class memorises: the plan starts with the first entry.
           await c.query('INSERT INTO student_hifdh_plans (student_id, start_date, start_lines, updated_by) VALUES ($1,$2,0,$3) ON CONFLICT DO NOTHING', [r.studentId, d.date, req.user!.id])

@@ -99,5 +99,20 @@ ok(await mode('one') === 200 && (await cfg()).subacMode === 'one', 'choose one s
 const w1 = await wk(s1), v1 = await wk(p1); ok(v1.twoSubacs === false && v1.dayMax === 20 * 7 && v1.grand === v0.grand && w1.twoSubacs && w1.grand === w0.grand, 'then 20 a day; a week that had both keeps its marks')
 ok(await mode('choice') === 200 && await mode('saddex') === 400, 'or let the teacher pick; nothing else')
 ok((await T1('PUT', '/settings/subac', { mode: 'one' })).status === 403, 'a teacher cannot change it')
+// 7. the grade comes from where the child stopped, for the lesson and the revision, and nobody can set it
+const put = (id, rec) => A('PUT', '/hifdh/sheet', { classId: c1, date: today, records: [{ studentId: id, ...rec }] })
+const at = (a, b, x, y, more = {}) => ({ surahFrom: a, ayahFrom: b, surahTo: x, ayahTo: y, ...more })
+const saved = async (id) => Object.fromEntries((await db.query('SELECT kind, result, lines FROM hifdh_entries WHERE student_id = $1 AND entry_date = $2', [id, today])).rows.map((x) => [x.kind, x]))
+const pace = (await A('GET', `/hifdh/sheet?classId=${c1}&date=${today}`)).data.students.find((x) => x.studentId === s1).progress.pace
+const should = (l) => (l < pace.min ? 'weak' : l > pace.max ? 'excellent' : 'good')
+const seen = new Set(); let right = true, tries = []
+for (const e of [at(114, 1, 114, 2), at(114, 1, 114, 6), at(114, 1, 113, 5), at(114, 1, 112, 4), at(114, 1, 105, 5)]) for (const kind of ['sabaq', 'murajaca']) {
+  const x = await put(s1, { [kind]: e }), v = (await saved(s1))[kind]; tries.push([kind, v?.lines, v?.result]); right &&= x.status === 200 && v.result === should(v.lines); if (v) seen.add(kind + v.result) }
+ok(right && seen.size === 6, 'weak, good and excellent all come from the lines, in both', tries)
+await put(s1, { sabaq: at(114, 1, 114, 2, { result: 'excellent' }), murajaca: at(114, 1, 105, 5, { result: 'weak' }) })
+let g = await saved(s1); ok(g.sabaq.result === 'weak' && g.murajaca.result === 'excellent', 'a grade sent by hand is ignored', g)
+ok((await put(s1, { murajaca: { result: 'good', quick: true } })).status === 400, 'a revision needs its ayahs')
+ok((await put(s1, { murajaca: { result: 'not_done' } })).status === 200 && (await saved(s1)).murajaca.result === 'not_done', '"not done" can still be said')
+ok((await put(s1, { sabaq: null, murajaca: null })).status === 200 && !(await saved(s1)).sabaq, 'and it can be cleared')
 await mode('two'); await db.end()
 console.log(bad ? `${bad} of ${n} FAILED` : `ALL ${n} PASSED`); process.exit(bad ? 1 : 0)

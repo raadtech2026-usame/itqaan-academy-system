@@ -85,19 +85,31 @@ export async function removePhoto(id: number) {
   set(rest)
 }
 
-/** The picture for a printed form (JPEG as a data address), or null. */
-export async function photoForPrint(id: number): Promise<string | null> {
+/** The picture for a printed form or report (JPEG as a data address), or null. */
+export async function photoForPrint(id: number, size: Size = 'photo'): Promise<string | null> {
   const key = keys[id]
   if (!key) return null
   try {
     const img = new Image()
-    img.src = await fetchPhoto(id, key, 'photo')
+    img.src = await fetchPhoto(id, key, size)
     await img.decode()
+    const px = size === 'photo' ? 420 : 128
     const c = document.createElement('canvas')
-    c.width = c.height = 420
-    c.getContext('2d')!.drawImage(img, 0, 0, 420, 420)
+    c.width = c.height = px
+    c.getContext('2d')!.drawImage(img, 0, 0, px, px)
     return c.toDataURL('image/jpeg', 0.88)
   } catch {
     return null
   }
+}
+
+/** Small pictures for the rows of a report; only the students who have one. */
+export async function thumbsForPrint(ids: readonly number[]): Promise<Map<number, string>> {
+  await loadPhotos(60_000)
+  const out = new Map<number, string>()
+  await Promise.all([...new Set(ids)].map(async (id) => {
+    const p = await photoForPrint(id, 'thumb')
+    if (p) out.set(id, p)
+  }))
+  return out
 }

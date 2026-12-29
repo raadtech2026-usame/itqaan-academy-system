@@ -58,7 +58,7 @@ export default function HifdhStudent() {
         </div>
 
         <div className="card flex flex-col gap-4 p-5 md:flex-row md:items-center">
-          <Avatar student={s.id} name={s.fullName} size="lg" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
+          <Avatar student={s.id} name={s.fullName} size="xl" tone={s.gender === 'female' ? 'amber' : 'burgundy'} />
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-heading text-2xl font-bold text-charcoal-900">{s.fullName}</h1>

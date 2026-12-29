@@ -92,7 +92,7 @@ export default function HifdhWeek() {
         </div>
 
         <div className="grid gap-2 text-sm sm:grid-cols-2">
-          <div className="flex items-center gap-2"><Avatar student={data.student.id} name={data.student.fullName} size="md" /><span><span className="text-slate-500">{t('wk.student')}: </span><Link to={`/hifdh/student/${data.student.id}`} className="font-bold text-charcoal-900">{data.student.fullName}</Link>{data.student.className ? ` · ${data.student.className}` : ''}</span></div>
+          <div className="flex items-center gap-2"><Avatar student={data.student.id} name={data.student.fullName} size="xl" /><span><span className="text-slate-500">{t('wk.student')}: </span><Link to={`/hifdh/student/${data.student.id}`} className="font-bold text-charcoal-900">{data.student.fullName}</Link>{data.student.className ? ` · ${data.student.className}` : ''}</span></div>
           <div><span className="text-slate-500">{t('wk.period')}: </span><span className="font-semibold">{date(data.weekStart, lang)} – {date(data.weekEnd, lang)}</span></div>
         </div>
 

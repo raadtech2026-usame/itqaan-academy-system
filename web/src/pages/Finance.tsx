@@ -499,12 +499,13 @@ export function ProfitView({ from, to, setRange }: { from: string; to: string; s
         { label: t('pl.margin'), value: p.margin === null ? '-' : `${p.margin}%` },
       ])
       r.paragraph(t('pl.cashBasis'), 8)
-      r.section(t('pl.byMonth'))
+      r.section(t('pl.byMonth'), p.months.length > 1 ? 78 : 48)
+      if (p.months.length > 1) r.columns(p.months.map((m) => ({ label: periodLabel(m.month, lang), value: m.income, second: m.expenses })), (n) => money(n, cur).replace(/\.00$/, ''), [t('pl.income'), t('pl.expenses')])
       r.table([t('pay.month'), t('pl.income'), t('pl.expenses'), t('pl.net')], p.months.map((m) => [periodLabel(m.month, lang), money(m.income, cur), money(m.expenses, cur), money(m.net, cur)]), {
         align: ['left', 'right', 'right', 'right'],
         foot: [t('common.total'), money(p.income, cur), money(p.expenses, cur), money(p.net, cur)],
       })
-      r.section(t('exp.category'))
+      if (p.byCategory.length) r.section(t('exp.category'))
       r.bars(p.byCategory.map((c) => ({ label: catLabel(t, c.category), value: money(c.amount, cur), share: c.amount / maxCat })))
       if (p.salaries.length) {
         r.section(t('pl.salaries'))

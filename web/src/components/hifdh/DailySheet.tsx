@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { gradeLines, surahChoices } from '@shared/hifdh'
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Spinner } from '../ui'
-import { draftLines, emptyDraft, FormRow, hasRange, RangePicker, ResultChips, type Draft } from './EntryEditor'
+import { draftLines, emptyDraft, FormRow, hasRange, AutoResult, RangePicker, type Draft } from './EntryEditor'
 import { api, ApiError } from '../../lib/api'
 import { todayISO } from '../../lib/format'
 import { SubacSurahs } from './SubacSurahs'
@@ -113,17 +113,12 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
       return r && r.change.sabaq !== 'remove' && (s.sabaq || (r.change.sabaq === 'save' && (r.sabaq.result || hasRange(r.sabaq))))
     }).length ?? 0
 
-  /** Undefined = nothing to send. The server works out the lines (and a lesson's grade) itself. */
-  function payload(d: Draft, kind: Kind, name: string) {
+  /** Undefined = nothing to send. The server works out the lines and the grade itself. */
+  function payload(d: Draft, name: string) {
     const note = d.note.trim() || null
     if (d.result === 'not_done') return { result: 'not_done', note }
-    if (hasRange(d)) {
-      if (kind === 'murajaca' && !d.result) throw new Error(t('hif.needResult', { name }))
-      return { result: d.result ?? undefined, note, surahFrom: d.surahFrom, ayahFrom: d.ayahFrom, surahTo: d.surahTo, ayahTo: d.ayahTo }
-    }
-    // Revision may be graded without saying where; an old tick keeps its lines.
-    if (d.result && ((kind === 'murajaca' && !d.surahFrom) || d.savedLines)) return { result: d.result, note, quick: true, lines: d.savedLines }
-    if (!d.result && !d.surahFrom) return undefined
+    if (hasRange(d)) return { note, surahFrom: d.surahFrom, ayahFrom: d.ayahFrom, surahTo: d.surahTo, ayahTo: d.ayahTo }
+    if (!d.surahFrom) return undefined
     throw new Error(t('hif.needRange', { name }))
   }
 
@@ -137,7 +132,7 @@ export function DailySheet({ classId, groupId, config, canWrite }: { classId: st
         const rec: Record<string, unknown> = { studentId: s.studentId }
         for (const kind of ['sabaq', 'murajaca'] as const) {
           if (r.change[kind] === 'remove') rec[kind] = null
-          else if (r.change[kind] === 'save') rec[kind] = payload(r[kind], kind, s.fullName)
+          else if (r.change[kind] === 'save') rec[kind] = payload(r[kind], s.fullName)
         }
         const subacs = SLOTS.filter((x) => r.subac[x].mistakes !== null).map((x) => ({ slot: x, ...r.subac[x] }))
         if (subacs.some((x) => !x.surahFrom || !x.surahTo)) throw new Error(t('sb.needSurahs', { name: s.fullName }))
@@ -218,7 +213,13 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
   const allSurahs = useMemo(() => surahChoices(config.juzOrder, null), [config.juzOrder])
 
   const lines = draftLines(r.sabaq)
-  const auto: Result | null = hasRange(r.sabaq) && lines ? gradeLines(lines, p.pace) : null
+  /** Saved results stay as they were until that part is changed; then the lines decide. */
+  const resultOf = (kind: Kind): Result | null => {
+    const d = r[kind]
+    if (d.result) return d.result
+    const n = draftLines(d)
+    return hasRange(d) && n ? gradeLines(n, p.pace) : null
+  }
   const edit = (kind: Kind, d: Draft) => patch({ [kind]: d, change: { ...r.change, [kind]: 'save' } } as Partial<RowState>)
   const clear = (kind: Kind) =>
     patch({ [kind]: kind === 'sabaq' ? emptyDraft(p.nextFrom) : emptyDraft(), change: { ...r.change, [kind]: s[kind] ? 'remove' : 'none' } } as Partial<RowState>)
@@ -228,7 +229,8 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
       ? [{ label: 'wk.subacAm', slots: ['am'] }, { label: 'wk.subacPm', slots: ['pm'] }]
       : // One a day: it is kept as the morning's, unless an afternoon one was already taken that day.
         [{ label: 'hif.tab.subac', slots: config.subacMode === 'choice' || (s.subac.am && s.subac.pm) ? SLOTS : [s.subac.pm ? 'pm' : 'am'] }]
-  const tapped = (cur: Result | null, x: Result) => (cur === x ? null : x)
+  const notDone = (kind: Kind, on: boolean) => (on ? edit(kind, { ...r[kind], result: 'not_done' }) : clear(kind))
+  const asked = <span>{t('hif.asked', { a: p.pace.min === p.pace.max ? p.pace.min : `${p.pace.min}–${p.pace.max}` })}</span>
 
   return (
     <div className={`card p-4 sm:p-5 ${absent ? 'opacity-70' : ''}`}>
@@ -251,18 +253,14 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
         <div className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
           <FormRow label={t('hif.sabaqShort')} onClear={clearable('sabaq') ? () => clear('sabaq') : undefined}>
             {r.sabaq.result !== 'not_done' && (
-              // Changing the ayahs always goes back to the automatic grade.
+              // The grade follows the ayahs and cannot be set by hand.
               <RangePicker label={t('hif.sabaqShort')} draft={r.sabaq} choices={lessonChoices} disabled={disabled} onChange={(d) => edit('sabaq', { ...d, result: null })} />
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <ResultChips
-                value={r.sabaq.result ?? auto}
-                disabled={disabled}
-                onChange={(x) => edit('sabaq', { ...r.sabaq, result: x === auto ? null : tapped(r.sabaq.result, x) })}
-              />
+              <AutoResult value={resultOf('sabaq')} disabled={disabled} onNotDone={(on) => notDone('sabaq', on)} />
               {lines > 0 && r.sabaq.result !== 'not_done' && (
                 <span className="text-sm text-slate-600">
-                  <strong className="tabular text-charcoal-900">{t('hif.nLines', { n: lines })}</strong> · {t('hif.asked', { a: p.pace.min === p.pace.max ? p.pace.min : `${p.pace.min}–${p.pace.max}` })}
+                  <strong className="tabular text-charcoal-900">{t('hif.nLines', { n: lines })}</strong> · {asked}
                 </span>
               )}
             </div>
@@ -270,12 +268,14 @@ function StudentForm({ s, r, config, surahOrder, disabled, patch }: { s: SheetSt
 
           <FormRow label={t('hif.murajaca')} onClear={clearable('murajaca') ? () => clear('murajaca') : undefined}>
             {r.murajaca.result !== 'not_done' && (
-              <RangePicker label={t('hif.murajaca')} draft={r.murajaca} choices={allSurahs} disabled={disabled} onChange={(d) => edit('murajaca', d)} />
+              <RangePicker label={t('hif.murajaca')} draft={r.murajaca} choices={allSurahs} disabled={disabled} onChange={(d) => edit('murajaca', { ...d, result: null })} />
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <ResultChips value={r.murajaca.result} disabled={disabled} onChange={(x) => edit('murajaca', { ...r.murajaca, result: tapped(r.murajaca.result, x) })} />
+              <AutoResult value={resultOf('murajaca')} disabled={disabled} onNotDone={(on) => notDone('murajaca', on)} />
               {draftLines(r.murajaca) > 0 && r.murajaca.result !== 'not_done' && (
-                <span className="tabular text-sm font-bold text-charcoal-900">{t('hif.nLines', { n: draftLines(r.murajaca) })}</span>
+                <span className="text-sm text-slate-600">
+                  <strong className="tabular text-charcoal-900">{t('hif.nLines', { n: draftLines(r.murajaca) })}</strong> · {asked}
+                </span>
               )}
             </div>
           </FormRow>

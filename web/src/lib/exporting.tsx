@@ -42,7 +42,7 @@ export function useExcelExport() {
   const run = async (filename: string, reportTitle: string, subtitle: string, sheets: SheetSpec[]) => {
     setBusy(true)
     try {
-      await downloadExcel(filename, sheets, { app, reportTitle, subtitle })
+      await downloadExcel(filename, sheets, { app, reportTitle, subtitle, photoLabel: t('photo.column') })
     } catch (e) {
       toast((e as Error).message || t('common.error'), 'error')
     } finally {

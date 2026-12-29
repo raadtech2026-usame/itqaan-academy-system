@@ -9,52 +9,11 @@ import { StatusBadge, subacRangeText, type Group } from '../lib/hifdh'
 import { useApi } from '../lib/hooks'
 import type { FormSectionKey } from '@shared/constants'
 import { useT, type TKey } from '../lib/i18n'
-import { PdfReport } from '../lib/pdf'
+import type { PdfReport } from '../lib/pdf'
+import { attendancePdf, balancesPdf, educationPdf, healthPdf, overviewPdf, paymentsPdf, rosterPdf, type AttRow, type BalRow, type EduStudent, type EduSubac, type EduView, type HealthRow, type Overview, type PayRow, type RosterRow } from '../lib/report-pdfs'
 import { ExportButtons, useExcelExport, usePdfPreview } from '../lib/exporting'
 import { ProfitView } from './Finance'
 import { positionLabel } from './Staff'
-
-// ───────────── Types ─────────────
-
-interface Overview {
-  from: string
-  to: string
-  students: {
-    active: number; inactive: number; graduated: number; withdrawn: number; boys: number; girls: number; new_in_range: number
-    bus: number; food: number; media_consent: number; health_alerts: number; can_read_quran: number
-    byClass: { id: number; name: string; capacity: number | null; students: number; boys: number; girls: number; bus: number; food: number; monthly_fees: number; teachers: string }[]
-    newByMonth: { month: string; n: number }[]
-    ages: { age: string; n: number }[]
-  }
-  attendance: {
-    marked: number; present: number; late: number; absent: number; excused: number; days: number; rate: number | null
-    byClass: { name: string; marked: number; present: number; late: number; absent: number; excused: number; rate: number | null }[]
-    trend: { date: string; marked: number; attended: number; rate: number | null }[]
-    absentees: { id: number; full_name: string; admission_no: string; class_name: string; guardian_phone: string; absences: number }[]
-  }
-  finance: {
-    invoices: number; paid: number; partial: number; unpaid: number; void: number
-    billed: number; collected_on_invoices: number; received_in_range: number; outstanding_all: number; collectionRate: number | null
-    byClass: { name: string; billed: number; collected: number; outstanding: number }[]
-    components: { item_type: string; amount: number }[]
-    methods: { method: string; n: number; amount: number }[]
-    collectedByMonth: { month: string; amount: number; n: number }[]
-    aging: { not_due: number; d1_30: number; d31_60: number; d60_plus: number }
-  }
-  staff: { id: number; full_name: string; position: string; username: string | null; phone: string | null; monthly_salary: number; classes: string; students: number; marks_recorded: number; salary_paid: number }[]
-}
-interface AttRow { id: number; admission_no: string; full_name: string; class_name: string; days: number; present: number; absent: number; late: number; excused: number; rate: number | null }
-interface BalRow { id: number; admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; open_invoices: number; balance: number; oldest_due: string | null }
-interface PayRow { student_id: number; receipt_no: string; paid_on: string; amount: number; method: string; reference: string | null; invoice_no: string; period: string; full_name: string; admission_no: string; class_name: string; received_by: string | null }
-interface RosterRow {
-  id: number
-  admission_no: string; full_name: string; gender: string; date_of_birth: string | null; class_name: string
-  guardian_name?: string; guardian_relation?: string; guardian_phone?: string; pickup_name?: string | null; pickup_relation?: string | null; pickup_phone?: string | null
-  emergency_contact_name?: string | null; emergency_contact_phone?: string | null
-  quran_level: string | null; current_surahs: string | null; can_read_quran: boolean | null; temperament: string[]; consent_media: boolean
-  bus_enabled?: boolean; food_enabled?: boolean; total_amount?: number
-}
-interface HealthRow { id: number; admission_no: string; full_name: string; class_name: string; guardian_name: string; guardian_phone: string; medical_notes: string | null; regular_medication: string | null; things_to_avoid: string | null; allergies: string | null }
 
 type Tab = 'overview' | 'attendance' | 'education' | 'payments' | 'balances' | 'roster' | 'health' | 'profit'
 
@@ -173,10 +132,10 @@ export default function Reports() {
       </div>
       {!visible.length && <Card><EmptyState title={t('perm.noReports')} /></Card>}
       {visible.length > 0 && <Tabs value={tab!} onChange={setTab} tabs={visible.map((x) => ({ value: x.key, label: t(x.label) }))} />}
-      {tab === 'overview' && <OverviewReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
-      {tab === 'attendance' && <AttendanceReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
-      {tab === 'education' && <EducationReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
-      {tab === 'payments' && <PaymentsReport f={f} setF={setF} classes={cls} scopeText={scopeText} />}
+      {tab === 'overview' && <OverviewReport f={f} setF={setF} classes={cls} className={className} scopeText={scopeText} />}
+      {tab === 'attendance' && <AttendanceReport f={f} setF={setF} classes={cls} className={className} scopeText={scopeText} />}
+      {tab === 'education' && <EducationReport f={f} setF={setF} classes={cls} className={className} scopeText={scopeText} />}
+      {tab === 'payments' && <PaymentsReport f={f} setF={setF} classes={cls} className={className} scopeText={scopeText} />}
       {tab === 'balances' && <BalancesReport f={f} setF={setF} classes={cls} className={className} />}
       {tab === 'roster' && <RosterReport f={f} setF={setF} classes={cls} className={className} />}
       {tab === 'health' && <HealthReport f={f} setF={setF} classes={cls} className={className} />}
@@ -211,7 +170,7 @@ function Bar({ label, value, share, color = '#94445e' }: { label: string; value:
   )
 }
 
-function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
+function OverviewReport({ f, setF, classes, className, scopeText }: ReportProps & { className?: string; scopeText: string }) {
   const { t, lang } = useT()
   const { app } = useAuth()
   const off = app?.hiddenSections ?? []
@@ -237,89 +196,7 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
   }
   async function makePdf() {
     if (!o) throw new Error('No data')
-    const r = await PdfReport.create({ app, title: t('reports.overview'), subtitle: `${t('reports.range')}: ${scopeText}`, footerNote: t('reports.overview') })
-    const s = o.students
-    r.section(t('reports.sec.enrollment'))
-    r.kpis([
-      { label: t('dash.kpi.students'), value: String(s.active), note: `${t('reports.boysGirls')}: ${s.boys} / ${s.girls}` },
-      { label: t('reports.newInRange'), value: String(s.new_in_range) },
-      { label: t('reports.busUsers'), value: String(s.bus), note: pctText(s.active ? Math.round((s.bus / s.active) * 100) : null) },
-      { label: t('reports.foodUsers'), value: String(s.food), note: pctText(s.active ? Math.round((s.food / s.active) * 100) : null) },
-      ...(off.includes('consent') ? [] : [{ label: t('reports.mediaConsent'), value: String(s.media_consent) }]),
-      ...(off.includes('health') ? [] : [{ label: t('reports.healthAlerts'), value: String(s.health_alerts) }]),
-      ...(off.includes('learning') ? [] : [{ label: t('reports.canReadQuran'), value: String(s.can_read_quran) }]),
-      { label: `${t('students.status.inactive')} / ${t('students.status.withdrawn')} / ${t('students.status.graduated')}`, value: `${s.inactive} / ${s.withdrawn} / ${s.graduated}` },
-    ])
-    r.table(
-      [t('common.class'), t('classes.teachers'), t('nav.students'), t('reports.boysGirls'), t('reports.busUsers'), t('reports.foodUsers'), t('students.monthlyFee')],
-      s.byClass.map((c) => [c.name, c.teachers || '-', `${c.students}${c.capacity ? `/${c.capacity}` : ''}`, `${c.boys} / ${c.girls}`, c.bus, c.food, money(c.monthly_fees, cur)]),
-      { align: ['left', 'left', 'right', 'right', 'right', 'right', 'right'] },
-    )
-    if (s.ages.length) {
-      r.paragraph(t('reports.ages'))
-      const maxAge = Math.max(1, ...s.ages.map((a) => a.n))
-      r.bars(s.ages.map((a) => ({ label: a.age === 'unknown' ? '-' : `${a.age} ${t('students.years')}`, value: String(a.n), share: a.n / maxAge })))
-    }
-
-    const a = o.attendance
-    r.section(t('reports.sec.attendance'))
-    r.kpis([
-      { label: t('att.rate'), value: pctText(a.rate), note: `${a.days} ${t('reports.schoolDays').toLowerCase()}` },
-      { label: t('att.present'), value: String(a.present) },
-      { label: t('att.late'), value: String(a.late) },
-      { label: t('att.absent'), value: String(a.absent), note: `${t('att.excused')}: ${a.excused}` },
-    ])
-    r.table(
-      [t('common.class'), t('reports.marks'), t('att.present'), t('att.late'), t('att.absent'), t('att.excused'), t('att.rate')],
-      a.byClass.map((c) => [c.name, c.marked, c.present, c.late, c.absent, c.excused, pctText(c.rate)]),
-      { align: ['left', 'right', 'right', 'right', 'right', 'right', 'right'] },
-    )
-    if (a.absentees.length) {
-      r.paragraph(t('reports.absentees'))
-      r.table([t('nav.students'), t('students.admissionNo'), t('common.class'), t('common.phone'), t('att.absent')],
-        a.absentees.map((x) => [x.full_name, x.admission_no, x.class_name, x.guardian_phone, x.absences]),
-        { align: ['left', 'left', 'left', 'left', 'right'] })
-    }
-
-    const fi = o.finance
-    r.section(t('reports.sec.finance'))
-    r.kpis([
-      { label: t('reports.billed'), value: money(fi.billed, cur), note: `${fi.invoices} ${t('students.invoices').toLowerCase()}` },
-      { label: t('dash.collected'), value: money(fi.collected_on_invoices, cur), note: `${t('fees.collectionRate')}: ${pctText(fi.collectionRate)}` },
-      { label: t('reports.received'), value: money(fi.received_in_range, cur) },
-      { label: t('reports.outstandingAll'), value: money(fi.outstanding_all, cur) },
-    ])
-    r.kpis([
-      { label: t('fees.status.paid'), value: String(fi.paid) },
-      { label: t('fees.status.partial'), value: String(fi.partial) },
-      { label: t('fees.status.unpaid'), value: String(fi.unpaid) },
-      { label: t('fees.status.void'), value: String(fi.void) },
-    ])
-    r.table([t('common.class'), t('reports.billed'), t('dash.collected'), t('dash.outstanding')],
-      fi.byClass.map((c) => [c.name, money(c.billed, cur), money(c.collected, cur), money(c.outstanding, cur)]),
-      { align: ['left', 'right', 'right', 'right'], foot: [t('common.total'), money(fi.byClass.reduce((x, c) => x + c.billed, 0), cur), money(fi.byClass.reduce((x, c) => x + c.collected, 0), cur), money(fi.byClass.reduce((x, c) => x + c.outstanding, 0), cur)] })
-    const compMax = Math.max(1, ...fi.components.map((c) => Math.abs(c.amount)))
-    r.paragraph(t('reports.feeMix'))
-    const compColor: Record<string, [number, number, number]> = { tuition: [148, 68, 94], bus: [217, 119, 6], food: [22, 147, 107] }
-    const order = ['tuition', 'bus', 'food', 'discount', 'adjustment']
-    r.bars([...fi.components].sort((x, y) => order.indexOf(x.item_type) - order.indexOf(y.item_type)).map((c) => ({ label: compLabel[c.item_type] ?? c.item_type, value: money(c.amount, cur), share: Math.abs(c.amount) / compMax, color: compColor[c.item_type] ?? [148, 163, 184] })))
-    if (fi.methods.length) {
-      r.paragraph(t('reports.byMethod'))
-      r.table([t('enroll.method'), t('reports.receipts'), t('fees.amount')], fi.methods.map((m) => [methodLabel(m.method), m.n, money(m.amount, cur)]), { align: ['left', 'right', 'right'] })
-    }
-    r.paragraph(t('reports.aging'))
-    const agingTotal = Math.max(1, fi.aging.not_due + fi.aging.d1_30 + fi.aging.d31_60 + fi.aging.d60_plus)
-    r.bars([
-      { label: t('reports.notDue'), value: money(fi.aging.not_due, cur), share: fi.aging.not_due / agingTotal, color: [22, 147, 107] },
-      { label: t('reports.d1_30'), value: money(fi.aging.d1_30, cur), share: fi.aging.d1_30 / agingTotal, color: [217, 119, 6] },
-      { label: t('reports.d31_60'), value: money(fi.aging.d31_60, cur), share: fi.aging.d31_60 / agingTotal, color: [180, 83, 9] },
-      { label: t('reports.d60'), value: money(fi.aging.d60_plus, cur), share: fi.aging.d60_plus / agingTotal, color: [148, 68, 94] },
-    ])
-
-    r.section(t('reports.sec.staff'))
-    r.table([t('common.name'), t('teachers.username'), t('teachers.classes'), t('nav.students'), t('reports.marksRecorded')],
-      o.staff.map((x) => [x.full_name, x.username, x.classes || '-', x.students, x.marks_recorded]),
-      { align: ['left', 'left', 'left', 'right', 'right'] })
+    const r = await overviewPdf({ app, t, lang, className, from: f.from, to: f.to }, o, (p) => positionLabel(t, p))
     return [r, `warbixin-guud-${f.from}_${f.to}.pdf`] as [PdfReport, string]
   }
 
@@ -500,8 +377,8 @@ function OverviewReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
 
 // ───────────── 2. Attendance (per student) ─────────────
 
-function AttendanceReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
-  const { t } = useT()
+function AttendanceReport({ f, setF, classes, className, scopeText }: ReportProps & { className?: string; scopeText: string }) {
+  const { t, lang } = useT()
   const { app } = useAuth()
   const { data, error, loading, reload } = useApi<{ rows: AttRow[] }>('/reports/attendance', { from: f.from, to: f.to, classId: f.classId })
   const pdf = usePdfPreview()
@@ -511,20 +388,13 @@ function AttendanceReport({ f, setF, classes, scopeText }: ReportProps & { scope
   const overall = totals.days ? Math.round(((totals.present + totals.late) / totals.days) * 1000) / 10 : null
   const head = [t('nav.students'), t('students.admissionNo'), t('common.class'), t('reports.days'), t('att.present'), t('att.late'), t('att.absent'), t('att.excused'), t('att.rate')]
   const body = rows.map((r) => [r.full_name, r.admission_no, r.class_name, r.days, r.present, r.late, r.absent, r.excused, pctText(r.rate)])
+  const ids = rows.map((r) => r.id)
 
   function makeExcel() {
-    xls.run(t('reports.attendance').replace(/\s+/g, '-').toLowerCase(), t('reports.attendance'), '', [{ name: t('reports.attendance'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][] }])
+    xls.run(t('reports.attendance').replace(/\s+/g, '-').toLowerCase(), t('reports.attendance'), '', [{ name: t('reports.attendance'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][], students: ids }])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: t('reports.attendance'), subtitle: `${t('reports.range')}: ${scopeText}` })
-    r.kpis([
-      { label: t('att.rate'), value: pctText(overall) },
-      { label: t('att.present'), value: String(totals.present) },
-      { label: t('att.late'), value: String(totals.late) },
-      { label: t('att.absent'), value: String(totals.absent), note: `${t('att.excused')}: ${totals.excused}` },
-    ])
-    r.table(head, body, { align: ['left', 'left', 'left', 'right', 'right', 'right', 'right', 'right', 'right'], fontSize: 7.5 })
-    return [r, `xaadirinta-${f.from}_${f.to}.pdf`] as [PdfReport, string]
+    return [await attendancePdf({ app, t, lang, className, from: f.from, to: f.to }, rows), `xaadirinta-${f.from}_${f.to}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -573,7 +443,7 @@ function AttendanceReport({ f, setF, classes, scopeText }: ReportProps & { scope
 
 // ───────────── 3. Payments received ─────────────
 
-function PaymentsReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
+function PaymentsReport({ f, setF, classes, className, scopeText }: ReportProps & { className?: string; scopeText: string }) {
   const { t, lang } = useT()
   const { app } = useAuth()
   const cur = app?.currency ?? 'USD'
@@ -587,19 +457,13 @@ function PaymentsReport({ f, setF, classes, scopeText }: ReportProps & { scopeTe
   }, {}))
   const head = [t('fees.receipt'), t('common.date'), t('nav.students'), t('common.class'), t('fees.invoice'), t('enroll.method'), t('enroll.reference'), t('fees.amount')]
   const body = rows.map((r) => [r.receipt_no, date(r.paid_on, lang), r.full_name, r.class_name, r.invoice_no, t(`fees.method.${r.method}` as TKey), r.reference ?? '', money(r.amount, cur)])
+  const ids = rows.map((r) => r.student_id)
 
   function makeExcel() {
-    xls.run(t('reports.payments').replace(/\s+/g, '-').toLowerCase(), t('reports.payments'), '', [{ name: t('reports.payments'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][] }])
+    xls.run(t('reports.payments').replace(/\s+/g, '-').toLowerCase(), t('reports.payments'), '', [{ name: t('reports.payments'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][], students: ids }])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: t('reports.payments'), subtitle: `${t('reports.range')}: ${scopeText}` })
-    r.kpis([
-      { label: t('common.total'), value: money(data?.total ?? 0, cur) },
-      { label: t('reports.receipts'), value: String(rows.length) },
-      ...byMethod.slice(0, 2).map(([m, v]) => ({ label: t(`fees.method.${m}` as TKey), value: money(v.amount, cur), note: `${v.n}` })),
-    ])
-    r.table(head, body, { align: ['left', 'left', 'left', 'left', 'left', 'left', 'left', 'right'], foot: ['', '', '', '', '', '', t('common.total'), money(data?.total ?? 0, cur)], fontSize: 7.5 })
-    return [r, `lacag-bixinnada-${f.from}_${f.to}.pdf`] as [PdfReport, string]
+    return [await paymentsPdf({ app, t, lang, className, from: f.from, to: f.to }, rows, data?.total ?? 0), `lacag-bixinnada-${f.from}_${f.to}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -653,18 +517,13 @@ function BalancesReport({ f, setF, classes, className }: ReportProps & { classNa
   const rows = data?.rows ?? []
   const head = [t('nav.students'), t('students.admissionNo'), t('common.class'), t('students.guardian'), t('common.phone'), t('reports.openInvoices'), t('reports.oldestDue'), t('fees.balance')]
   const body = rows.map((r) => [r.full_name, r.admission_no, r.class_name, r.guardian_name, r.guardian_phone, r.open_invoices, date(r.oldest_due, lang), money(r.balance, cur)])
+  const ids = rows.map((r) => r.id)
 
   function makeExcel() {
-    xls.run(t('reports.balances').replace(/\s+/g, '-').toLowerCase(), t('reports.balances'), '', [{ name: t('reports.balances'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][] }])
+    xls.run(t('reports.balances').replace(/\s+/g, '-').toLowerCase(), t('reports.balances'), '', [{ name: t('reports.balances'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][], students: ids }])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: t('reports.balances'), subtitle: `${date(todayISO(), lang)}${className ? `  |  ${className}` : ''}` })
-    r.kpis([
-      { label: t('reports.totalOutstanding'), value: money(data?.total ?? 0, cur) },
-      { label: t('nav.students'), value: String(rows.length) },
-    ], 2)
-    r.table(head, body, { align: ['left', 'left', 'left', 'left', 'left', 'right', 'left', 'right'], foot: ['', '', '', '', '', '', t('common.total'), money(data?.total ?? 0, cur)], fontSize: 7.5 })
-    return [r, `deymaha-${todayISO()}.pdf`] as [PdfReport, string]
+    return [await balancesPdf({ app, t, lang, className, from: f.from, to: f.to }, rows, data?.total ?? 0), `deymaha-${todayISO()}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -728,14 +587,13 @@ function RosterReport({ f, setF, classes, className }: ReportProps & { className
     ...col('learning', r.quran_level ?? '', yn(r.can_read_quran)), ...col('character', temp(r)), ...col('consent', yn(r.consent_media)),
     ...(data?.financial ? [[r.bus_enabled && t('enroll.bus'), r.food_enabled && t('enroll.food')].filter(Boolean).join(', ') || '—', money(r.total_amount ?? 0, cur)] : []),
   ])
+  const ids = rows.map((r) => r.id)
 
   function makeExcel() {
-    xls.run(t('reports.roster').replace(/\s+/g, '-').toLowerCase(), t('reports.roster'), '', [{ name: t('reports.roster'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][] }])
+    xls.run(t('reports.roster').replace(/\s+/g, '-').toLowerCase(), t('reports.roster'), '', [{ name: t('reports.roster'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][], students: ids }])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: `${t('reports.roster')}${className ? ` - ${className}` : ''}`, subtitle: `${rows.length} ${t('classes.students')}  |  ${date(todayISO(), lang)}` })
-    r.table(head, body, { fontSize: 7 })
-    return [r, `liiska-fasalka-${todayISO()}.pdf`] as [PdfReport, string]
+    return [await rosterPdf({ app, t, lang, className, from: f.from, to: f.to }, rows, app?.hiddenSections ?? []), `liiska-fasalka-${todayISO()}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -774,14 +632,13 @@ function HealthReport({ f, setF, classes, className }: ReportProps & { className
   const rows = data?.rows ?? []
   const head = [t('nav.students'), t('common.class'), t('students.guardian'), t('form.illness'), t('form.allergies'), t('form.medication'), t('form.avoid')]
   const body = rows.map((r) => [`${r.full_name} (${r.admission_no})`, r.class_name, `${r.guardian_name} ${r.guardian_phone}`, r.medical_notes ?? '', r.allergies ?? '', r.regular_medication ?? '', r.things_to_avoid ?? ''])
+  const ids = rows.map((r) => r.id)
 
   function makeExcel() {
-    xls.run(t('reports.health').replace(/\s+/g, '-').toLowerCase(), t('reports.health'), '', [{ name: t('reports.health'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][] }])
+    xls.run(t('reports.health').replace(/\s+/g, '-').toLowerCase(), t('reports.health'), '', [{ name: t('reports.health'), columns: head.map((h) => ({ header: String(h) })), rows: body as (string | number | null)[][], students: ids }])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: `${t('reports.health')}${className ? ` - ${className}` : ''}`, subtitle: `${rows.length} ${t('classes.students')}  |  ${date(todayISO(), lang)}` })
-    r.table(head, body, { fontSize: 7.5 })
-    return [r, `caafimaadka-${todayISO()}.pdf`] as [PdfReport, string]
+    return [await healthPdf({ app, t, lang, className, from: f.from, to: f.to }, rows), `caafimaadka-${todayISO()}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -815,26 +672,11 @@ function HealthReport({ f, setF, classes, className }: ReportProps & { className
 
 // ───────────── Education (Qur'an hifdh) ─────────────
 
-interface EduStudent {
-  id: number; fullName: string; admissionNo: string; classId: number; className: string; groupId: number | null; groupName: string | null
-  hasPlan: boolean; status: Parameters<typeof StatusBadge>[0]['status']; juz: number; overallPercent: number; lines: number
-  expected: { min: number; max: number } | null; gapLines: number
-  level: { name: string; percent: number; juzFrom: number; juzTo: number } | null; quota: { min: number; max: number } | null
-  periodLines: number; scheduledDays: number; sabaqDone: number; sabaqMissed: number; murajacaDone: number; murajacaMissed: number
-  absentDays: number; examCount: number; examAvg: number | null; examBest: number | null
-  subacCount: number; subacMistakes: number; subacAvg: number | null
-}
-interface EduSubac {
-  sessionId: number; date: string; juzFrom: number; juzTo: number; surahFrom: number | null; surahTo: number | null; className: string; groupName: string | null
-  studentId: number; fullName: string; mistakes: number; points: number; rank: number; participants: number
-}
-type EduView = 'summary' | 'students' | 'subac'
-
 const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null)
 const juzRange = (a: number, b: number) => (a === b ? String(a) : `${a}-${b}`)
 
-function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeText: string }) {
-  const { t } = useT()
+function EducationReport({ f, setF, classes, className, scopeText }: ReportProps & { className?: string; scopeText: string }) {
+  const { t, lang } = useT()
   const { app } = useAuth()
   const [view, setView] = useState<EduView>('summary')
   const [groupId, setGroupId] = useState('')
@@ -909,29 +751,16 @@ function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeT
     const cols = (h: string[]) => h.map((x) => ({ header: String(x) }))
     xls.run('waxbarasho', t('reports.education'), scopeText, [
       { name: t('er.excel.summary'), columns: cols(sumHead), rows: sumBody as (string | number | null)[][] },
-      { name: t('er.excel.students'), columns: cols(stuHead), rows: stuBody as (string | number | null)[][] },
-      { name: t('er.excel.subac'), columns: cols(subHead), rows: subBody as (string | number | null)[][] },
+      { name: t('er.excel.students'), columns: cols(stuHead), rows: stuBody as (string | number | null)[][], students: students.map((s) => s.id) },
+      { name: t('er.excel.subac'), columns: cols(subHead), rows: subBody as (string | number | null)[][], students: subac.map((r) => r.studentId) },
     ])
   }
   async function makePdf() {
-    const r = await PdfReport.create({ app, title: t('reports.education'), subtitle: `${t('reports.range')}: ${scopeText}` })
-    r.kpis([
-      { label: t('er.kpi.students'), value: String(students.length) },
-      { label: t('er.kpi.good'), value: String(good) },
-      { label: t('er.kpi.behind'), value: String(behind) },
-      { label: t('er.kpi.lines'), value: String(newLines) },
-    ])
-    r.section(t('er.summary.title'))
-    r.table(sumHead, sumBody, { fontSize: 7 })
-    if (view !== 'summary' || students.length <= 40) {
-      r.section(t('er.view.students'))
-      r.table(stuHead, stuBody, { fontSize: 6.5 })
-    }
-    if (subac.length) {
-      r.section(t('er.subac.results'))
-      r.table(subHead, subBody, { align: ['left', 'left', 'left', 'left', 'left', 'right', 'right', 'right'], fontSize: 7.5 })
-    }
-    return [r, `waxbarasho-${f.from}_${f.to}.pdf`] as [PdfReport, string]
+    // One child, when one is chosen; otherwise the view that is open.
+    const one = studentId ? students.find((s) => String(s.id) === studentId) ?? null : null
+    const groupName = groupId === 'none' ? t('er.noGroup') : groups.data?.find((g) => String(g.id) === groupId)?.name
+    const r = await educationPdf({ app, t, lang, className, from: f.from, to: f.to }, { view, students, subac, summary, groupName, one })
+    return [r, `waxbarasho-${one ? one.admissionNo : view}-${f.from}_${f.to}.pdf`] as [PdfReport, string]
   }
 
   return (
@@ -1029,7 +858,7 @@ function EducationReport({ f, setF, classes, scopeText }: ReportProps & { scopeT
                       <thead className="bg-slate-50/70"><tr>{subHead.map((h, i) => <th key={i} className={`${th} ${i >= 5 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
                       <tbody className="divide-y divide-slate-100">
                         {subBody.map((row, i) => (
-                          <tr key={i} className="hover:bg-cream-50">{row.map((c, j) => <td key={j} className={`${td} ${j >= 5 ? 'tabular text-right' : ''} ${j === 5 && Number(c) >= 3 ? 'font-semibold text-red-600' : ''}`}>{c}</td>)}</tr>
+                          <tr key={i} className="hover:bg-cream-50">{row.map((c, j) => <td key={j} className={`${td} ${j >= 5 ? 'tabular text-right' : ''} ${j === 5 && Number(c) >= 3 ? 'font-semibold text-red-600' : ''}`}>{j === 4 ? <span className="flex items-center gap-2"><Avatar student={subac[i].studentId} name={subac[i].fullName} size="xs" />{c}</span> : c}</td>)}</tr>
                         ))}
                       </tbody>
                     </table>

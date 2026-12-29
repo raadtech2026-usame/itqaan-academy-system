@@ -7,7 +7,6 @@ import { useT, type TKey } from './i18n'
 import { SERIES } from './colors'
 
 export type Result = 'excellent' | 'good' | 'weak' | 'not_done'
-export const RESULTS: Result[] = ['excellent', 'good', 'weak', 'not_done']
 export const RESULT_COLORS: Record<Result, string> = {
   excellent: SERIES.s3,
   good: SERIES.s4,
